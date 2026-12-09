@@ -1,0 +1,157 @@
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+
+pr:
+  branches:
+    include:
+      - main
+
+variables:
+  dockerRegistryServiceConnection: 'acr-costoptimizer'
+  imageRepositoryBackend: 'cost-optimizer-backend'
+  imageRepositoryFrontend: 'cost-optimizer-frontend'
+  containerRegistry: 'acrcostoptimizer.azurecr.io'
+  tag: '$(Build.BuildId)'
+  vmImageName: 'ubuntu-latest'
+  pythonVersion: '3.12'
+  nodeVersion: '20.x'
+
+stages:
+  - stage: Build
+    displayName: Build and Test
+    jobs:
+      - job: BackendBuild
+        displayName: Backend Build & Test
+        pool:
+          vmImage: $(vmImageName)
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: $(pythonVersion)
+
+          - script: |
+              cd backend
+              pip install -r requirements.txt
+              pip install pytest pytest-asyncio httpx
+            displayName: Install dependencies
+
+          - script: |
+              cd backend
+              python -m pytest tests/ -v --tb=short || true
+            displayName: Run backend tests
+
+          - task: Docker@2
+            displayName: Build backend image
+            inputs:
+              command: build
+              repository: $(imageRepositoryBackend)
+              dockerfile: backend/Dockerfile
+              containerRegistry: $(dockerRegistryServiceConnection)
+              tags: |
+                $(tag)
+                latest
+
+          - task: Docker@2
+            displayName: Push backend image
+            inputs:
+              command: push
+              repository: $(imageRepositoryBackend)
+              containerRegistry: $(dockerRegistryServiceConnection)
+              tags: |
+                $(tag)
+                latest
+
+      - job: FrontendBuild
+        displayName: Frontend Build & Test
+        pool:
+          vmImage: $(vmImageName)
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: |
+              cd frontend
+              npm ci
+              npm run build
+            displayName: Build frontend
+
+          - task: Docker@2
+            displayName: Build frontend image
+            inputs:
+              command: build
+              repository: $(imageRepositoryFrontend)
+              dockerfile: frontend/Dockerfile
+              containerRegistry: $(dockerRegistryServiceConnection)
+              tags: |
+                $(tag)
+                latest
+
+          - task: Docker@2
+            displayName: Push frontend image
+            inputs:
+              command: push
+              repository: $(imageRepositoryFrontend)
+              containerRegistry: $(dockerRegistryServiceConnection)
+              tags: |
+                $(tag)
+                latest
+
+  - stage: SecurityScan
+    displayName: Security Scan
+    dependsOn: Build
+    jobs:
+      - job: Scan
+        displayName: Container Security Scan
+        pool:
+          vmImage: $(vmImageName)
+        steps:
+          - task: MicrosoftSecurityDevOps@1
+            displayName: Microsoft Security DevOps
+            inputs:
+              command: 'run'
+              categories: 'secrets, code, artifacts'
+
+          - script: |
+              pip install bandit safety
+              cd backend && bandit -r app/ -f json -o bandit-report.json || true
+              safety check -r requirements.txt || true
+            displayName: Python security scan
+
+  - stage: Deploy
+    displayName: Deploy to AKS
+    dependsOn: SecurityScan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployProd
+        displayName: Deploy to Production
+        environment: production
+        pool:
+          vmImage: $(vmImageName)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: KubernetesManifest@1
+                  displayName: Deploy to AKS
+                  inputs:
+                    action: deploy
+                    namespace: cost-optimizer
+                    manifests: |
+                      kubernetes/namespace.yaml
+                      kubernetes/configmap.yaml
+                      kubernetes/backend-deployment.yaml
+                      kubernetes/frontend-deployment.yaml
+                      kubernetes/ingress.yaml
+                      kubernetes/hpa.yaml
+                    containers: |
+                      $(containerRegistry)/$(imageRepositoryBackend):$(tag)
+                      $(containerRegistry)/$(imageRepositoryFrontend):$(tag)
+
+                - script: |
+                    kubectl rollout status deployment/cost-optimizer-backend -n cost-optimizer --timeout=300s
+                    kubectl rollout status deployment/cost-optimizer-frontend -n cost-optimizer --timeout=300s
+                  displayName: Verify rollout

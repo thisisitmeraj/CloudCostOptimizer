@@ -1,0 +1,205 @@
+import logging
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any
+
+from azure.identity import ClientSecretCredential, DefaultAzureCredential
+from azure.mgmt.compute import ComputeManagementClient
+from azure.mgmt.containerservice import ContainerServiceClient
+from azure.mgmt.monitor import MonitorManagementClient
+from azure.mgmt.resource import ResourceManagementClient
+from azure.mgmt.storage import StorageManagementClient
+
+from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+class AzureClient:
+    """Azure SDK client wrapper for cost ingestion and resource inventory."""
+
+    def __init__(self, tenant_id: str | None = None, subscription_id: str | None = None):
+        self.tenant_id = tenant_id or settings.AZURE_TENANT_ID
+        self.subscription_id = subscription_id or settings.AZURE_SUBSCRIPTION_ID
+        self._credential = self._get_credential()
+
+    def _get_credential(self):
+        if settings.AZURE_CLIENT_ID and settings.AZURE_CLIENT_SECRET:
+            return ClientSecretCredential(
+                tenant_id=self.tenant_id,
+                client_id=settings.AZURE_CLIENT_ID,
+                client_secret=settings.AZURE_CLIENT_SECRET,
+            )
+        return DefaultAzureCredential()
+
+    @property
+    def resource_client(self) -> ResourceManagementClient:
+        return ResourceManagementClient(self._credential, self.subscription_id)
+
+    @property
+    def compute_client(self) -> ComputeManagementClient:
+        return ComputeManagementClient(self._credential, self.subscription_id)
+
+    @property
+    def storage_client(self) -> StorageManagementClient:
+        return StorageManagementClient(self._credential, self.subscription_id)
+
+    @property
+    def monitor_client(self) -> MonitorManagementClient:
+        return MonitorManagementClient(self._credential, self.subscription_id)
+
+    @property
+    def aks_client(self) -> ContainerServiceClient:
+        return ContainerServiceClient(self._credential, self.subscription_id)
+
+    async def query_costs(
+        self, start_date: date, end_date: date
+    ) -> list[dict[str, Any]]:
+        """Query Azure Cost Management API for daily costs."""
+        import httpx
+
+        token = self._credential.get_token("https://management.azure.com/.default")
+        url = (
+            f"https://management.azure.com/subscriptions/{self.subscription_id}"
+            "/providers/Microsoft.CostManagement/query?api-version=2023-11-01"
+        )
+
+        payload = {
+            "type": "ActualCost",
+            "timeframe": "Custom",
+            "timePeriod": {
+                "from": start_date.isoformat(),
+                "to": end_date.isoformat(),
+            },
+            "dataset": {
+                "granularity": "Daily",
+                "aggregation": {
+                    "totalCost": {"name": "Cost", "function": "Sum"},
+                },
+                "grouping": [
+                    {"type": "Dimension", "name": "ServiceName"},
+                    {"type": "Dimension", "name": "ResourceGroup"},
+                    {"type": "Dimension", "name": "ResourceId"},
+                ],
+            },
+        }
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                url,
+                json=payload,
+                headers={"Authorization": f"Bearer {token.token}"},
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        records = []
+        columns = [c["name"] for c in data.get("properties", {}).get("columns", [])]
+        for row in data.get("properties", {}).get("rows", []):
+            record = dict(zip(columns, row))
+            records.append(record)
+        return records
+
+    def list_resource_groups(self) -> list[dict[str, Any]]:
+        groups = []
+        for rg in self.resource_client.resource_groups.list():
+            groups.append({
+                "name": rg.name,
+                "location": rg.location,
+                "id": rg.id,
+            })
+        return groups
+
+    def list_virtual_machines(self) -> list[dict[str, Any]]:
+        vms = []
+        for vm in self.compute_client.virtual_machines.list_all():
+            vms.append({
+                "id": vm.id,
+                "name": vm.name,
+                "type": "Microsoft.Compute/virtualMachines",
+                "resource_group": vm.id.split("/")[4] if vm.id else None,
+                "location": vm.location,
+                "sku": vm.hardware_profile.vm_size if vm.hardware_profile else None,
+                "status": "running",
+            })
+        return vms
+
+    def list_disks(self) -> list[dict[str, Any]]:
+        disks = []
+        for disk in self.compute_client.disks.list():
+            disks.append({
+                "id": disk.id,
+                "name": disk.name,
+                "type": "Microsoft.Compute/disks",
+                "resource_group": disk.id.split("/")[4] if disk.id else None,
+                "location": disk.location,
+                "sku": disk.sku.name.value if disk.sku else None,
+                "managed_by": disk.managed_by,
+            })
+        return disks
+
+    def list_storage_accounts(self) -> list[dict[str, Any]]:
+        accounts = []
+        for account in self.storage_client.storage_accounts.list():
+            accounts.append({
+                "id": account.id,
+                "name": account.name,
+                "type": "Microsoft.Storage/storageAccounts",
+                "resource_group": account.id.split("/")[4] if account.id else None,
+                "location": account.location,
+                "sku": account.sku.name.value if account.sku else None,
+            })
+        return accounts
+
+    def list_aks_clusters(self) -> list[dict[str, Any]]:
+        clusters = []
+        for cluster in self.aks_client.managed_clusters.list():
+            clusters.append({
+                "id": cluster.id,
+                "name": cluster.name,
+                "type": "Microsoft.ContainerService/managedClusters",
+                "resource_group": cluster.id.split("/")[4] if cluster.id else None,
+                "location": cluster.location,
+                "sku": cluster.kubernetes_version,
+            })
+        return clusters
+
+    def get_vm_metrics(self, resource_id: str, days: int = 7) -> dict[str, float]:
+        end_time = datetime.now(timezone.utc)
+        start_time = end_time - timedelta(days=days)
+
+        metrics_data: dict[str, float] = {"cpu_percent": 0.0, "network_bytes": 0.0}
+
+        try:
+            cpu_response = self.monitor_client.metrics.list(
+                resource_id,
+                timespan=f"{start_time.isoformat()}/{end_time.isoformat()}",
+                interval="P1D",
+                metricnames="Percentage CPU",
+                aggregation="Average",
+            )
+            for metric in cpu_response.value:
+                for ts in metric.timeseries:
+                    values = [d.average for d in ts.data if d.average is not None]
+                    if values:
+                        metrics_data["cpu_percent"] = sum(values) / len(values)
+
+            net_response = self.monitor_client.metrics.list(
+                resource_id,
+                timespan=f"{start_time.isoformat()}/{end_time.isoformat()}",
+                interval="P1D",
+                metricnames="Network In Total,Network Out Total",
+                aggregation="Total",
+            )
+            total_network = 0.0
+            for metric in net_response.value:
+                for ts in metric.timeseries:
+                    for d in ts.data:
+                        if d.total is not None:
+                            total_network += d.total
+            metrics_data["network_bytes"] = total_network
+        except Exception as e:
+            logger.warning("Failed to fetch metrics for %s: %s", resource_id, e)
+
+        return metrics_data

@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+dist/
+*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reports & secrets
+/tmp/reports/
+*.pem
+*.key
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# Build
+*.log
+
+# Additional security exclusions
+.env.*
+!.env.example
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+kubernetes/secrets.yaml
+
+# Generated files
+.ruff_cache/
+.coverage
+htmlcov/
+*.zip
+*.db
+*.sqlite3
