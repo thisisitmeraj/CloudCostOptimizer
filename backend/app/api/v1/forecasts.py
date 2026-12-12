@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
 from app.models.forecast import ForecastType
 from app.models.user import User, UserRole
@@ -12,7 +13,7 @@ from app.schemas.common import MessageResponse
 from app.schemas.forecast import ForecastResponse
 from app.services.forecast_service import ForecastService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("/monthly", response_model=ForecastResponse)

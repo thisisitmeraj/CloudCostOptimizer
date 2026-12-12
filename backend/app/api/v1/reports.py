@@ -7,13 +7,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
 from app.models.user import User, UserRole
 from app.schemas.common import PaginatedResponse, ResponseMeta
 from app.schemas.report import ReportGenerateRequest, ReportResponse
 from app.services.report_service import ReportService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("", response_model=PaginatedResponse[ReportResponse])

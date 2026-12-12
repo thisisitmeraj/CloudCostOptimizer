@@ -13,10 +13,10 @@ The recovery baseline is `main` at `c49116c`. The application runs as a React SP
 
 The local API provides `/api/v1/health` for liveness, `/api/v1/health/ready` for the database check and `/api/openapi.json` for the current request and response schemas. An authenticated browser requests dashboard data from `/api/v1/costs`. Waste detection reads stored resource inventory and metrics. Forecasting consumes historical daily totals and requires at least 14 observed dates. A displayed savings estimate is a projection.
 
-SQLAlchemy startup creates missing tables. Changes to an existing table need a versioned migration and an upgrade test. The repository includes deployment design material for a scheduler, workers and Azure services. Compose currently defines four services and runs background API tasks in the API process.
+Alembic manages the database schema. New installations run `alembic upgrade head` before the API starts. Existing installations run `python -m scripts.stamp_existing_schema` once after validating the baseline schema. Changes to an existing table need a versioned migration and an upgrade test. The repository includes deployment design material for a scheduler, workers and Azure services. Compose currently defines four services and runs background API tasks in the API process.
 
 ## Local-use boundaries
 
-- Authorization uses application roles. Multiple customers sharing an installation would require organization and subscription access controls for queries and exports.
+- Collection and mutation routes require a subscription owned by the current user. Administrators can access all subscriptions. Records with no owner are accessible only to administrators. The current ownership model does not support shared subscriptions or organization membership.
 - Forecast values and estimated savings from the demo are synthetic. Forecast error, interval calibration and realized savings require separate evaluation.
 - The default image omits the Azure SDK and Prophet packages. The optional dependency group in `backend/requirements-azure-ml.txt` preserves the future integration path. Live ingestion, organizational sign-in, external notifications and infrastructure deployment require independent validation.

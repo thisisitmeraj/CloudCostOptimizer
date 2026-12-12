@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
+from app.core.subscription_access import require_subscription_access
 from app.models.subscription import AzureSubscription
 from app.models.user import User, UserRole
 from app.schemas.common import MessageResponse
@@ -22,9 +23,12 @@ router = APIRouter()
 @router.get("", response_model=list[SubscriptionResponse])
 async def list_subscriptions(
     db: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ):
-    result = await db.execute(select(AzureSubscription).where(AzureSubscription.is_active == True))
+    query = select(AzureSubscription).where(AzureSubscription.is_active.is_(True))
+    if current_user.role != UserRole.ADMIN:
+        query = query.where(AzureSubscription.created_by == current_user.id)
+    result = await db.execute(query)
     return result.scalars().all()
 
 
@@ -73,6 +77,7 @@ async def trigger_sync(
     background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
     _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
+    access: Annotated[None, Depends(require_subscription_access)],
 ):
     sub = await db.get(AzureSubscription, subscription_id)
     if not sub:

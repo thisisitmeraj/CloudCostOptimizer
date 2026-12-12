@@ -11,16 +11,14 @@ from app.core.limits import limiter
 from app.api.v1.router import api_router
 from app.api.v1.alerts import budgets_router
 from app.core.config import get_settings
-from app.core.database import Base, engine
+from app.core.database import engine
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database tables initialized")
+    logger.info("Database schema managed by Alembic")
     yield
     await engine.dispose()
 

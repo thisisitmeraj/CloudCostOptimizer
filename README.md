@@ -12,6 +12,7 @@ On a new database, run `.\init-local.ps1` once. When recovering a volume created
 docker compose up -d --pull never postgres redis
 docker compose build backend
 docker compose up -d --no-build backend
+docker compose exec -T backend alembic upgrade head
 docker compose build frontend
 docker compose up -d --no-build frontend
 docker compose ps

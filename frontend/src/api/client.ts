@@ -7,10 +7,22 @@ const client = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-client.interceptors.request.use((config) => {
+client.interceptors.request.use(async (config) => {
   const token = localStorage.getItem('access_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  const scoped = /^\/(costs|waste|recommendations|alerts|reports|budgets)(\/|$)/.test(config.url || '');
+  const collection = !/\/[^/]+\/(download|acknowledge)$/.test(config.url || '')
+    && !/^\/(recommendations|alerts|reports)\/[0-9a-f-]{36}/i.test(config.url || '');
+  if (token && scoped && collection && !config.params?.subscription_id
+      && !config.url?.includes('subscription_id=') && !config.data?.subscription_id) {
+    const { data } = await axios.get(`${API_BASE}/subscriptions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (data.length) {
+      config.params = { ...config.params, subscription_id: data[0].id };
+    }
   }
   return config;
 });

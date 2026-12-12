@@ -28,7 +28,9 @@ class CostService:
         prev_start = prev_end.replace(day=1)
 
         current = await self._sum_period(current_start, today, subscription_id)
-        previous = await self._sum_period(prev_start, prev_end, subscription_id)
+        elapsed_days = (today - current_start).days
+        comparable_end = min(prev_start + timedelta(days=elapsed_days), prev_end)
+        previous = await self._sum_period(prev_start, comparable_end, subscription_id)
 
         growth = Decimal("0")
         if previous > 0:

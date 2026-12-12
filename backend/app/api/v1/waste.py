@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
 from app.models.user import User, UserRole
 from app.models.waste import WasteStatus
@@ -12,7 +13,7 @@ from app.schemas.common import MessageResponse, PaginatedResponse, ResponseMeta
 from app.schemas.waste import WasteFindingResponse, WasteSummary
 from app.services.waste_service import WasteDetectionService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("/findings", response_model=PaginatedResponse[WasteFindingResponse])

@@ -5,13 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
 from app.models.user import User, UserRole
 from app.schemas.alert import AlertResponse, BudgetCreate, BudgetResponse
 from app.schemas.common import PaginatedResponse, ResponseMeta
 from app.services.alert_service import AlertService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("", response_model=PaginatedResponse[AlertResponse])
@@ -42,7 +43,7 @@ async def acknowledge_alert(
     return alert
 
 
-budgets_router = APIRouter(prefix="/budgets", tags=["Budgets"])
+budgets_router = APIRouter(prefix="/budgets", tags=["Budgets"], dependencies=[Depends(require_subscription_access)])
 
 
 @budgets_router.get("", response_model=list[BudgetResponse])
