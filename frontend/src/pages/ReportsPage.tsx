@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Button, TextField, MenuItem, CircularProgress,
+  TableHead, TableRow, Button, TextField, MenuItem, CircularProgress, Alert,
 } from '@mui/material';
-import { Download, Add } from '@mui/icons-material';
+import Download from '@mui/icons-material/Download';
+import Add from '@mui/icons-material/Add';
 import client from '../api/client';
 import type { PaginatedResponse } from '../types';
+import SubscriptionSelect from '../components/SubscriptionSelect';
+import { useAuth } from '../context/AuthContext';
 
 interface Report {
   id: string;
@@ -21,11 +24,18 @@ export default function ReportsPage() {
   const [subscriptionId, setSubscriptionId] = useState('');
   const [format, setFormat] = useState('pdf');
   const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState('');
+  const { user } = useAuth();
 
   const fetchReports = async () => {
-    const res = await client.get<PaginatedResponse<Report>>('/reports');
-    setReports(res.data.data);
-    setLoading(false);
+    try {
+      const res = await client.get<PaginatedResponse<Report>>('/reports');
+      setReports(res.data.data);
+    } catch {
+      setError('Could not load the report list.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { fetchReports(); }, []);
@@ -33,17 +43,30 @@ export default function ReportsPage() {
   const generate = async () => {
     if (!subscriptionId) return;
     setGenerating(true);
-    await client.post('/reports/generate', {
-      subscription_id: subscriptionId,
-      report_type: 'monthly',
-      format,
-    });
-    await fetchReports();
-    setGenerating(false);
+    setError('');
+    try {
+      await client.post('/reports/generate', { subscription_id: subscriptionId, report_type: 'monthly', format });
+      await fetchReports();
+    } catch {
+      setError('Could not generate the report.');
+    } finally {
+      setGenerating(false);
+    }
   };
 
-  const download = (id: string) => {
-    window.open(`/api/v1/reports/${id}/download`, '_blank');
+  const download = async (report: Report) => {
+    setError('');
+    try {
+      const { data } = await client.get<Blob>(`/reports/${report.id}/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${report.title}.${report.format === 'excel' ? 'xlsx' : report.format}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError('Could not download the report.');
+    }
   };
 
   if (loading) return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
@@ -53,10 +76,11 @@ export default function ReportsPage() {
       <Typography variant="h4" fontWeight={700} gutterBottom>Reports</Typography>
       <Typography color="text.secondary" mb={3}>Generate and export cost reports</Typography>
 
-      <Card sx={{ mb: 3 }}>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {user?.role !== 'viewer' && <Card sx={{ mb: 3 }}>
         <CardContent>
-          <Box display="flex" gap={2} alignItems="center">
-            <TextField label="Subscription ID" value={subscriptionId} onChange={(e) => setSubscriptionId(e.target.value)} size="small" sx={{ minWidth: 300 }} />
+          <Box display="flex" gap={2} flexWrap="wrap" alignItems="center">
+            <SubscriptionSelect value={subscriptionId} onChange={setSubscriptionId} />
             <TextField select label="Format" value={format} onChange={(e) => setFormat(e.target.value)} size="small" sx={{ minWidth: 120 }}>
               <MenuItem value="pdf">PDF</MenuItem>
               <MenuItem value="excel">Excel</MenuItem>
@@ -67,7 +91,7 @@ export default function ReportsPage() {
             </Button>
           </Box>
         </CardContent>
-      </Card>
+      </Card>}
 
       <Card>
         <CardContent>
@@ -89,7 +113,7 @@ export default function ReportsPage() {
                   <TableCell>{r.format.toUpperCase()}</TableCell>
                   <TableCell>{new Date(r.generated_at).toLocaleString()}</TableCell>
                   <TableCell>
-                    <Button size="small" startIcon={<Download />} onClick={() => download(r.id)}>Download</Button>
+                    <Button size="small" startIcon={<Download />} onClick={() => download(r)}>Download</Button>
                   </TableCell>
                 </TableRow>
               ))}

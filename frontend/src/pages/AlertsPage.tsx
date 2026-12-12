@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Chip, CircularProgress,
+  TableHead, TableRow, Chip, CircularProgress, Alert as ErrorAlert,
 } from '@mui/material';
 import client from '../api/client';
 import type { Alert, PaginatedResponse } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 const severityColor: Record<string, 'error' | 'warning' | 'info'> = {
   critical: 'error', warning: 'warning', info: 'info',
@@ -13,16 +14,24 @@ const severityColor: Record<string, 'error' | 'warning' | 'info'> = {
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const { user } = useAuth();
 
   useEffect(() => {
     client.get<PaginatedResponse<Alert>>('/alerts')
       .then((res) => setAlerts(res.data.data))
+      .catch(() => setError('Could not load alerts.'))
       .finally(() => setLoading(false));
   }, []);
 
   const acknowledge = async (id: string) => {
-    await client.patch(`/alerts/${id}/acknowledge`);
-    setAlerts((prev) => prev.map((a) => a.id === id ? { ...a, is_acknowledged: true } : a));
+    try {
+      await client.patch(`/alerts/${id}/acknowledge`);
+      setAlerts((prev) => prev.map((a) => a.id === id ? { ...a, is_acknowledged: true } : a));
+      setError('');
+    } catch {
+      setError('Could not acknowledge the alert.');
+    }
   };
 
   if (loading) return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
@@ -32,6 +41,7 @@ export default function AlertsPage() {
       <Typography variant="h4" fontWeight={700} gutterBottom>Alerts</Typography>
       <Typography color="text.secondary" mb={3}>Budget thresholds, cost spikes, and anomalies</Typography>
 
+      {error && <ErrorAlert severity="error" sx={{ mb: 2 }}>{error}</ErrorAlert>}
       <Card>
         <CardContent>
           <Table>
@@ -54,7 +64,7 @@ export default function AlertsPage() {
                   <TableCell>{new Date(a.triggered_at).toLocaleString()}</TableCell>
                   <TableCell>{a.is_acknowledged ? 'Acknowledged' : 'Active'}</TableCell>
                   <TableCell>
-                    {!a.is_acknowledged && (
+                    {!a.is_acknowledged && user?.role !== 'viewer' && (
                       <Chip label="Acknowledge" size="small" onClick={() => acknowledge(a.id)} clickable color="primary" />
                     )}
                   </TableCell>

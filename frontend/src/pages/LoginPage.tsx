@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Box, Card, CardContent, TextField, Button, Typography, Alert, Tab, Tabs, Link,
 } from '@mui/material';
-import { Cloud } from '@mui/icons-material';
+import Cloud from '@mui/icons-material/Cloud';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -56,15 +56,19 @@ export default function LoginPage() {
               <TextField fullWidth label="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} margin="normal" required />
             )}
             <TextField fullWidth label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} margin="normal" required />
-            <TextField fullWidth label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} margin="normal" required />
+            <TextField fullWidth label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} margin="normal" required inputProps={tab === 1 ? { minLength: 8, maxLength: 128 } : undefined} helperText={tab === 1 ? 'Use at least 8 characters.' : undefined} />
             <Button fullWidth type="submit" variant="contained" size="large" disabled={loading} sx={{ mt: 2 }}>
               {tab === 0 ? 'Sign In' : 'Create Account'}
             </Button>
           </form>
+          {import.meta.env.VITE_ENABLE_AZURE_AD === 'true' && (
+            <Box textAlign="center" mt={2}>
+              <Link href={`${import.meta.env.VITE_API_URL || '/api/v1'}/auth/azure/login`}>
+                Sign in with Azure AD
+              </Link>
+            </Box>
+          )}
 
-          <Box textAlign="center" mt={2}>
-            <Link href="/api/v1/auth/azure/login" underline="hover">Sign in with Azure AD</Link>
-          </Box>
         </CardContent>
       </Card>
     </Box>

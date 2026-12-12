@@ -1,3 +1,5 @@
+type DecimalValue = string | number;
+
 export interface User {
   id: string;
   email: string;
@@ -12,28 +14,34 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export interface Subscription {
+  id: string;
+  display_name: string;
+  data_source: 'demo' | 'azure';
+}
+
 export interface CostSummary {
-  total_monthly_spend: number;
-  previous_month_spend: number;
-  growth_percent: number;
+  total_monthly_spend: DecimalValue;
+  previous_month_spend: DecimalValue;
+  growth_percent: DecimalValue;
   currency: string;
 }
 
 export interface ServiceCost {
   service_name: string;
-  amount: number;
-  percentage: number;
+  amount: DecimalValue;
+  percentage: DecimalValue;
 }
 
 export interface ResourceGroupCost {
   resource_group: string;
-  amount: number;
-  percentage: number;
+  amount: DecimalValue;
+  percentage: DecimalValue;
 }
 
 export interface DailyCostTrend {
   date: string;
-  amount: number;
+  amount: DecimalValue;
 }
 
 export interface TopResource {
@@ -41,7 +49,7 @@ export interface TopResource {
   resource_name: string | null;
   service_name: string;
   resource_group: string | null;
-  amount: number;
+  amount: DecimalValue;
 }
 
 export interface WasteFinding {
@@ -50,7 +58,7 @@ export interface WasteFinding {
   finding_type: string;
   severity: string;
   description: string;
-  estimated_monthly_savings: number;
+  estimated_monthly_savings: DecimalValue;
   status: string;
   detected_at: string;
 }
@@ -61,20 +69,20 @@ export interface Recommendation {
   recommendation_type: string;
   title: string;
   description: string;
-  current_cost: number;
-  recommended_cost: number;
-  monthly_savings: number;
-  annual_savings: number;
-  confidence: number;
+  current_cost: DecimalValue;
+  recommended_cost: DecimalValue;
+  monthly_savings: DecimalValue;
+  annual_savings: DecimalValue;
+  confidence: DecimalValue;
   status: string;
 }
 
 export interface Forecast {
   id: string;
-  predicted_cost: number;
-  lower_bound: number;
-  upper_bound: number;
-  confidence_level: number;
+  predicted_cost: DecimalValue;
+  lower_bound: DecimalValue;
+  upper_bound: DecimalValue;
+  confidence_level: DecimalValue;
   period_start: string;
   period_end: string;
   model_used: string;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Grid, Typography, Card, CardContent, CircularProgress, Box } from '@mui/material';
+import { Alert, Grid, Typography, Card, CardContent, CircularProgress, Box } from '@mui/material';
 import {
   PieChart, Pie, Cell, ResponsiveContainer, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar,
@@ -10,7 +10,7 @@ import type { CostSummary, ServiceCost, ResourceGroupCost, DailyCostTrend, TopRe
 
 const COLORS = ['#0078d4', '#107c10', '#ffb900', '#d13438', '#8764b8', '#00b7c3', '#498205'];
 
-const formatCurrency = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatCurrency = (v: number | string) => `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -31,12 +31,12 @@ export default function DashboardPage() {
           client.get<TopResource[]>('/costs/top-resources?limit=10'),
         ]);
         setSummary(summaryRes.data);
-        setServices(servicesRes.data);
-        setResourceGroups(rgRes.data);
-        setDailyTrend(trendRes.data);
+        setServices(servicesRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
+        setResourceGroups(rgRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
+        setDailyTrend(trendRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
         setTopResources(topRes.data);
-      } catch (err) {
-        console.error('Failed to load dashboard', err);
+      } catch {
+        setSummary(null);
       } finally {
         setLoading(false);
       }
@@ -47,6 +47,7 @@ export default function DashboardPage() {
   if (loading) {
     return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
   }
+  if (!summary) return <Alert severity="error">Could not load cost analytics.</Alert>;
 
   return (
     <Box>
@@ -55,7 +56,7 @@ export default function DashboardPage() {
 
       <Grid container spacing={3} mb={3}>
         <Grid item xs={12} sm={6} md={3}>
-          <StatCard title="Monthly Spend" value={formatCurrency(summary?.total_monthly_spend || 0)} growth={summary?.growth_percent} />
+          <StatCard title="Monthly Spend" value={formatCurrency(summary.total_monthly_spend)} growth={Number(summary.growth_percent)} />
         </Grid>
         <Grid item xs={12} sm={6} md={3}>
           <StatCard title="Previous Month" value={formatCurrency(summary?.previous_month_spend || 0)} color="text.primary" />

@@ -20,10 +20,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { data } = await client.get<User>('/auth/me');
       setUser(data);
-    } catch {
+    } catch (error) {
       setUser(null);
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
+      throw error;
     } finally {
       setLoading(false);
     }
@@ -32,7 +33,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const token = localStorage.getItem('access_token');
     if (token) {
-      fetchUser();
+      fetchUser().catch(() => {});
     } else {
       setLoading(false);
     }
@@ -51,7 +52,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
-    localStorage.clear();
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
     setUser(null);
   };
 

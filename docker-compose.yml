@@ -1,14 +1,12 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run init-local.ps1 first}
       POSTGRES_DB: costoptimizer
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +18,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -30,13 +28,14 @@ services:
   backend:
     build: ./backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/costoptimizer
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD_URLENCODED:-${POSTGRES_PASSWORD}}@postgres:5432/costoptimizer
       REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: dev-secret-change-in-production
-      DEBUG: "true"
-      CORS_ORIGINS: '["http://localhost:3000","http://localhost:5173","http://localhost"]'
+      SECRET_KEY: ${SECRET_KEY:?Run init-local.ps1 first}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DEBUG: "false"
+      CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000","http://localhost:5173"]'
       REPORTS_DIR: /tmp/reports
     volumes:
       - reports_data:/tmp/reports
@@ -49,7 +48,7 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     depends_on:
       - backend
 

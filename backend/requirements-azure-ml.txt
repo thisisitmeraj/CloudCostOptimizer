@@ -1,0 +1,7 @@
+azure-identity==1.19.0
+azure-mgmt-resource==23.2.0
+azure-mgmt-compute==33.0.0
+azure-mgmt-storage==21.2.1
+azure-mgmt-monitor==6.0.2
+azure-mgmt-containerservice==32.1.0
+prophet==1.1.6

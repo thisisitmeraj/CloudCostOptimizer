@@ -41,11 +41,11 @@ Models auto-create on startup via `Base.metadata.create_all`. For production, us
 
 ### Running tests
 
-```bash
-cd backend
-pip install pytest pytest-asyncio httpx
-pytest tests/ -v
+```powershell
+docker compose exec backend python -m unittest discover -s tests -v
 ```
+
+Run this from the repository root. For the seeded end-to-end check through nginx, use `python scripts/check_local_demo.py` from the same directory.
 
 ### API documentation
 
@@ -91,8 +91,7 @@ async def sync(_: User = Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_EN
 
 ## Forecasting Models
 
-1. **Primary**: Facebook Prophet (seasonal decomposition)
-2. **Fallback**: scikit-learn LinearRegression
+The default Compose image uses scikit-learn linear regression. When the optional Prophet package is installed, the service attempts a Prophet fit first and falls back to linear regression if it fails.
 
 Minimum 14 days of cost data required.
 

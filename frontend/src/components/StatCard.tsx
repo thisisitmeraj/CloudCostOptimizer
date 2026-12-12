@@ -1,5 +1,6 @@
 import { Card, CardContent, Typography, Box } from '@mui/material';
-import { TrendingUp, TrendingDown } from '@mui/icons-material';
+import TrendingUp from '@mui/icons-material/TrendingUp';
+import TrendingDown from '@mui/icons-material/TrendingDown';
 
 interface StatCardProps {
   title: string;

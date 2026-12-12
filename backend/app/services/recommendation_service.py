@@ -32,10 +32,9 @@ class RecommendationService:
                 continue
 
             existing = await self.db.execute(
-                select(Recommendation).where(
+                select(Recommendation.id).limit(1).where(
                     Recommendation.resource_id == resource.id,
                     Recommendation.recommendation_type == rec_type,
-                    Recommendation.status == RecommendationStatus.PENDING,
                 )
             )
             if existing.scalar_one_or_none():

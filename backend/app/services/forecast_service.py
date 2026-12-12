@@ -62,6 +62,7 @@ class ForecastService:
 
         df = pd.DataFrame([{"ds": r.usage_date, "y": float(r.total)} for r in rows])
 
+        df["ds"] = pd.to_datetime(df["ds"])
         predicted, lower, upper, model = self._predict(df, forecast_type)
 
         today = date.today()

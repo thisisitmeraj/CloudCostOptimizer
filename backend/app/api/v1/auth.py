@@ -1,14 +1,16 @@
+import secrets
 from typing import Annotated
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.limits import limiter
 from app.models.user import User
 from app.schemas.auth import (
     RefreshTokenRequest,
@@ -24,7 +26,8 @@ settings = get_settings()
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register(data: UserRegister, db: Annotated[AsyncSession, Depends(get_db)]):
+@limiter.limit(f"{settings.RATE_LIMIT_PER_MINUTE}/minute")
+async def register(request: Request, data: UserRegister, db: Annotated[AsyncSession, Depends(get_db)]):
     try:
         user = await AuthService(db).register(data)
         return user
@@ -33,7 +36,8 @@ async def register(data: UserRegister, db: Annotated[AsyncSession, Depends(get_d
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(data: UserLogin, db: Annotated[AsyncSession, Depends(get_db)]):
+@limiter.limit(f"{settings.RATE_LIMIT_PER_MINUTE}/minute")
+async def login(request: Request, data: UserLogin, db: Annotated[AsyncSession, Depends(get_db)]):
     try:
         return await AuthService(db).login(data)
     except ValueError as e:
@@ -41,7 +45,8 @@ async def login(data: UserLogin, db: Annotated[AsyncSession, Depends(get_db)]):
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh_token(data: RefreshTokenRequest, db: Annotated[AsyncSession, Depends(get_db)]):
+@limiter.limit(f"{settings.RATE_LIMIT_PER_MINUTE}/minute")
+async def refresh_token(request: Request, data: RefreshTokenRequest, db: Annotated[AsyncSession, Depends(get_db)]):
     try:
         return await AuthService(db).refresh(data.refresh_token)
     except ValueError as e:
@@ -61,7 +66,9 @@ async def azure_login():
             detail="Azure AD not configured",
         )
 
+    state = secrets.token_urlsafe(32)
     params = {
+        "state": state,
         "client_id": settings.AZURE_AD_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": settings.AZURE_AD_REDIRECT_URI,
@@ -69,16 +76,26 @@ async def azure_login():
         "response_mode": "query",
     }
     url = f"https://login.microsoftonline.com/{settings.AZURE_AD_TENANT_ID}/oauth2/v2.0/authorize?{urlencode(params)}"
-    return RedirectResponse(url)
+    response = RedirectResponse(url)
+    response.set_cookie("azure_login_state", state, httponly=True, samesite="lax",
+                        secure=settings.AZURE_AD_REDIRECT_URI.startswith("https://"), max_age=600,
+                        path=f"{settings.API_V1_PREFIX}/auth/azure/callback")
+    return response
 
 
 @router.get("/azure/callback", response_model=TokenResponse)
 async def azure_callback(
+    request: Request,
     code: str = Query(...),
+    state: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
 ):
     if not settings.AZURE_AD_TENANT_ID:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Azure AD not configured")
+
+    expected = request.cookies.get("azure_login_state")
+    if not expected or not secrets.compare_digest(state.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Azure login state mismatch")
 
     token_url = f"https://login.microsoftonline.com/{settings.AZURE_AD_TENANT_ID}/oauth2/v2.0/token"
     async with httpx.AsyncClient() as client:

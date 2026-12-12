@@ -1,78 +1,92 @@
-"""Seed demo data for local development and dashboard testing."""
+"""Populate the reserved simulated subscription for local development."""
 import asyncio
-import random
-import uuid
-from datetime import date, datetime, timedelta, timezone
+import os
+from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
-from app.core.database import AsyncSessionLocal, Base, engine
-from app.core.security import get_password_hash
+from app.core.database import AsyncSessionLocal, engine
+from app.core.security import get_password_hash, verify_password
 from app.models.cost import CostRecord
-from app.models.subscription import AzureSubscription
+from app.models.forecast import ForecastType
+from app.models.resource import ResourceInventory
+from app.models.subscription import AzureSubscription, DEMO_SUBSCRIPTION_ID
 from app.models.user import User, UserRole
-
-
-SERVICES = [
-    "Virtual Machines", "Storage", "SQL Database", "Azure Kubernetes Service",
-    "Virtual Network", "Load Balancer", "App Service", "Key Vault",
-]
-RESOURCE_GROUPS = ["rg-production", "rg-staging", "rg-dev", "rg-shared", "rg-data"]
+from app.services.forecast_service import ForecastService
+from app.services.recommendation_service import RecommendationService
+from app.services.waste_service import WasteDetectionService
 
 
 async def seed():
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    password = os.environ.get("DEMO_PASSWORD", "")
+    if len(password) < 12 or len(password.encode()) > 72:
+        raise ValueError("Set DEMO_PASSWORD to a private password of 12 or more characters, up to 72 UTF-8 bytes")
 
-    async with AsyncSessionLocal() as db:
-        admin = (await db.execute(select(User).where(User.email == "admin@costoptimizer.local"))).scalar_one_or_none()
-        if not admin:
-            admin = User(
-                email="admin@costoptimizer.local",
-                hashed_password=get_password_hash("Admin123!"),
-                full_name="Platform Admin",
-                role=UserRole.ADMIN,
-            )
-            db.add(admin)
+    async with AsyncSessionLocal.begin() as db:
+        # Serialize concurrent seed invocations until the transaction completes.
+        await db.execute(text("SELECT pg_advisory_xact_lock(20492371)"))
+        user = await db.scalar(select(User).where(User.email == "demo@example.com"))
+        if user is None:
+            user = User(email="demo@example.com", full_name="Demo Engineer",
+                        hashed_password=get_password_hash(password), role=UserRole.CLOUD_ENGINEER)
+            db.add(user)
             await db.flush()
+        elif (user.role != UserRole.CLOUD_ENGINEER or not user.is_active
+              or not user.hashed_password or not verify_password(password, user.hashed_password)):
+            raise ValueError("The demo email already belongs to a different account or password")
 
-        sub = (await db.execute(select(AzureSubscription))).scalar_one_or_none()
-        if not sub:
-            sub = AzureSubscription(
-                subscription_id="00000000-0000-0000-0000-000000000001",
-                display_name="Demo Subscription",
-                tenant_id="00000000-0000-0000-0000-000000000000",
-                created_by=admin.id,
-                last_synced_at=datetime.now(timezone.utc),
-            )
+        sub = await db.scalar(select(AzureSubscription).where(
+            AzureSubscription.subscription_id == DEMO_SUBSCRIPTION_ID
+        ))
+        if sub is None:
+            sub = AzureSubscription(subscription_id=DEMO_SUBSCRIPTION_ID,
+                                    display_name="Demo Subscription (simulated)",
+                                    tenant_id="00000000-0000-0000-0000-000000000000",
+                                    created_by=user.id)
             db.add(sub)
             await db.flush()
 
-        existing = (await db.execute(select(CostRecord).limit(1))).scalar_one_or_none()
-        if not existing:
-            today = date.today()
-            for days_ago in range(60, 0, -1):
-                usage_date = today - timedelta(days=days_ago)
-                for _ in range(random.randint(5, 15)):
-                    service = random.choice(SERVICES)
-                    rg = random.choice(RESOURCE_GROUPS)
-                    amount = Decimal(str(round(random.uniform(10, 500), 2)))
-                    record = CostRecord(
-                        subscription_id=sub.id,
-                        usage_date=usage_date,
-                        service_name=service,
-                        resource_group=rg,
-                        resource_id=f"/subscriptions/demo/resourceGroups/{rg}/providers/Microsoft.{service.replace(' ', '')}/resource-{random.randint(1, 100)}",
-                        resource_name=f"{service.lower().replace(' ', '-')}-{random.randint(1, 50)}",
-                        amount=amount,
-                    )
-                    db.add(record)
+        existing_days = set((await db.scalars(select(CostRecord.usage_date).where(
+            CostRecord.subscription_id == sub.id
+        ).distinct())).all())
+        for days_ago in range(59, -1, -1):
+            day = date.today() - timedelta(days=days_ago)
+            if day in existing_days:
+                continue
+            for service, name, base in [("Virtual Machines", "demo-vm", 48),
+                                        ("Storage", "demo-disk", 12),
+                                        ("SQL Database", "demo-db", 24)]:
+                db.add(CostRecord(subscription_id=sub.id, usage_date=day, service_name=service,
+                                  resource_group="rg-demo", resource_id=f"/demo/{name}",
+                                  resource_name=name, amount=Decimal(base + day.weekday())))
 
-        await db.commit()
-        print("Demo data seeded successfully!")
-        print("  Admin: admin@costoptimizer.local / Admin123!")
+        disk = await db.scalar(select(ResourceInventory).where(
+            ResourceInventory.subscription_id == sub.id,
+            ResourceInventory.azure_resource_id == "/demo/demo-disk"
+        ))
+        if disk is None:
+            db.add(ResourceInventory(subscription_id=sub.id, azure_resource_id="/demo/demo-disk",
+                                     resource_name="demo-disk", resource_group="rg-demo",
+                                     resource_type="Microsoft.Compute/disks", monthly_cost=Decimal("36"),
+                                     metadata_={"managed_by": None}))
+        await db.flush()
+        await WasteDetectionService(db).run_scan(sub.id)
+        await RecommendationService(db).generate_from_waste(sub.id)
+        service = ForecastService(db)
+        latest = await service.get_latest(sub.id, ForecastType.MONTHLY)
+        if latest is None or latest.generated_at.date() < date.today():
+            await service.generate_forecasts(sub.id)
+
+    print("Simulated subscription ready. Sign in as demo@example.com with your local DEMO_PASSWORD.")
+
+
+async def main():
+    try:
+        await seed()
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":
-    asyncio.run(seed())
+    asyncio.run(main())

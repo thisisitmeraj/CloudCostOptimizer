@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -49,12 +50,13 @@ async def download_report(
 ):
     from app.models.report import Report
     report = await db.get(Report, report_id)
-    if not report or not report.file_path:
+    if not report or not report.file_path or not Path(report.file_path).is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
 
     media_types = {"pdf": "application/pdf", "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv"}
+    extension = "xlsx" if report.format.value == "excel" else report.format.value
     return FileResponse(
         report.file_path,
         media_type=media_types.get(report.format.value, "application/octet-stream"),
-        filename=f"{report.title}.{report.format.value}",
+        filename=f"{report.title}.{extension}",
     )

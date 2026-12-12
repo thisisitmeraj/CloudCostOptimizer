@@ -1,93 +1,56 @@
-# Cloud Cost Optimization Platform
+# CloudCostOptimizer
 
-A production-grade platform for monitoring, analyzing, forecasting, and optimizing Microsoft Azure cloud costs.
+CloudCostOptimizer is a local Azure FinOps dashboard backed by FastAPI and PostgreSQL. It has pages for spend, forecasts, waste findings, savings recommendations, alerts and downloadable reports. The recovery workflow uses synthetic data. See the [verification checkpoint](HANDOFF.md) for the features exercised on the development machine.
 
-![Architecture](docs/architecture.md)
+## Run locally
 
-## Features
+Use Docker Desktop with a running Linux engine, Docker Compose and PowerShell. Run these commands from the repository root. Build one application image at a time on the 8 GB development machine.
 
-- **Authentication** — JWT + Azure AD OAuth2 with RBAC (Admin, Cloud Engineer, Viewer)
-- **Cost Ingestion** — Azure Cost Management API integration with daily sync
-- **Dashboard** — Interactive charts: monthly spend, service breakdown, trends, top resources
-- **Waste Detection** — Idle VMs, underutilized resources, unused storage, orphaned resources
-- **Recommendations** — Rightsizing, stop/delete suggestions with savings estimates
-- **Forecasting** — Prophet + scikit-learn ML predictions with confidence intervals
-- **Alerting** — Budget thresholds (80%/90%), cost spikes, email + Teams notifications
-- **Reporting** — PDF, Excel, CSV export with executive summaries
+On a new database, run `.\init-local.ps1` once. When recovering a volume created by the original Compose file with its stock PostgreSQL password, use `.\init-local.ps1 -ExistingBaselineDatabase` instead. Both commands preserve an existing root `.env`. If the database password was previously customized, use its current value in `POSTGRES_PASSWORD`. For a password containing URI-reserved characters also set `POSTGRES_PASSWORD_URLENCODED` to its percent-encoded value. Keep this file private.
 
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React, TypeScript, Material UI, Recharts |
-| Backend | FastAPI, SQLAlchemy, Pydantic |
-| Database | PostgreSQL 15 |
-| Cloud | Microsoft Azure |
-| Containers | Docker |
-| Orchestration | Kubernetes (AKS) |
-| IaC | Terraform |
-| CI/CD | Azure DevOps |
-
-## Quick Start
-
-```bash
-# Clone and start full stack
-docker-compose up --build
-
-# Seed demo data (in another terminal)
-cd backend && pip install -r requirements.txt
-python scripts/seed_demo_data.py
+```powershell
+docker compose up -d --pull never postgres redis
+docker compose build backend
+docker compose up -d --no-build backend
+docker compose build frontend
+docker compose up -d --no-build frontend
+docker compose ps
+Invoke-RestMethod http://localhost:8000/api/v1/health/ready
+Invoke-RestMethod http://localhost:3000/api/v1/health/ready
 ```
 
-| Service | URL |
-|---------|-----|
-| Dashboard | http://localhost:3000 |
-| API Docs | http://localhost:8000/api/docs |
-| Demo Login | admin@costoptimizer.local / Admin123! |
+The first check reaches the API directly. The second passes through the frontend proxy to the API and database. The infrastructure command reuses the downloaded PostgreSQL and Redis images. A fresh machine must pull those two images once.
 
-## Project Structure
+If port 8000 is occupied, set `BACKEND_HOST_PORT=8001` in the private root `.env` and use port 8001 for direct API and documentation URLs. The frontend proxy keeps using container port 8000.
 
-```
-├── backend/          FastAPI API server
-├── frontend/         React dashboard
-├── terraform/        Azure infrastructure (AKS, PostgreSQL, networking)
-├── kubernetes/       K8s deployment manifests
-├── pipelines/        Azure DevOps CI/CD
-└── docs/             Architecture, API, deployment guides
+## Try the local demo
+
+Run the seeder inside the running backend container so it uses the same database configuration as the API.
+
+```powershell
+docker compose exec backend python -m scripts.seed_demo_data
 ```
 
-## Documentation
+At the dashboard, sign in as `demo@example.com` with the `DEMO_PASSWORD` from your private root `.env`. The demo account has the Cloud Engineer role. Use the demo subscription to review simulated spend, waste, forecasts and reports. Treat the displayed costs and savings as sample values.
 
-- [Architecture](docs/architecture.md) — System design and data flows
-- [API Design](docs/api-design.md) — REST API reference
-- [Database Schema](docs/database-schema.md) — PostgreSQL tables and relationships
-- [Azure Integration](docs/azure-integration.md) — Cost Management API strategy
-- [Deployment Guide](docs/deployment-guide.md) — Local, Docker, K8s, production
-- [Developer Guide](docs/developer-guide.md) — Contributing and extending
+With Python available on the host, run `python scripts/check_local_demo.py` from the repository root after seeding. This exercises the running local stack and generates one CSV report per run.
 
-## API Overview
+| Local entry point | Address |
+| --- | --- |
+| Dashboard | [localhost:3000](http://localhost:3000) |
+| Interactive API documentation | [localhost:8000/api/docs](http://localhost:8000/api/docs) |
+| API schema | [localhost:8000/api/openapi.json](http://localhost:8000/api/openapi.json) |
 
-```
-POST   /api/v1/auth/login              Login
-GET    /api/v1/costs/summary           Monthly spend summary
-GET    /api/v1/costs/daily-trend       Daily cost chart data
-GET    /api/v1/waste/findings          Waste detection results
-GET    /api/v1/recommendations         Cost optimization suggestions
-GET    /api/v1/forecast/monthly        ML cost forecast
-GET    /api/v1/alerts                  Budget and spike alerts
-POST   /api/v1/reports/generate        Export PDF/Excel/CSV
+For routine restarts with the existing images and volumes, run the following from the same checkout.
+
+```powershell
+docker compose stop
+docker compose up -d --no-build
 ```
 
-## Security
+## Project references
 
-- JWT authentication with refresh tokens
-- Azure AD SSO integration
-- Role-based access control
-- Rate limiting (60 req/min)
-- OWASP security headers
-- Input validation via Pydantic
-- Secrets via K8s Secrets + Azure Key Vault
-
-## License
-
-MIT
+- [Project context](docs/PROJECT_CONTEXT.md) describes the running topology, data flow and database initialization.
+- [Roadmap](docs/ROADMAP.md) defines M0 through M7 and their acceptance criteria.
+- [Decisions](docs/DECISIONS.md) records implementation tradeoffs.
+- [Contributor instructions](AGENTS.md) and [handoff](HANDOFF.md) cover recovery constraints and verification.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Chip, Grid, CircularProgress,
+  TableHead, TableRow, Chip, Grid, CircularProgress, Alert,
 } from '@mui/material';
 import client from '../api/client';
 import StatCard from '../components/StatCard';
@@ -11,6 +11,7 @@ export default function RecommendationsPage() {
   const [recs, setRecs] = useState<Recommendation[]>([]);
   const [summary, setSummary] = useState({ total_recommendations: 0, total_monthly_savings: 0, total_annual_savings: 0 });
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -21,6 +22,8 @@ export default function RecommendationsPage() {
         ]);
         setRecs(recsRes.data.data);
         setSummary(summaryRes.data);
+      } catch {
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -29,6 +32,7 @@ export default function RecommendationsPage() {
   }, []);
 
   if (loading) return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
+  if (failed) return <Alert severity="error">Could not load recommendations.</Alert>;
 
   return (
     <Box>
@@ -40,10 +44,10 @@ export default function RecommendationsPage() {
           <StatCard title="Pending Recommendations" value={String(summary.total_recommendations)} />
         </Grid>
         <Grid item xs={12} sm={4}>
-          <StatCard title="Monthly Savings" value={`$${summary.total_monthly_savings.toLocaleString()}`} color="success.main" />
+          <StatCard title="Monthly Savings" value={`$${Number(summary.total_monthly_savings).toLocaleString()}`} color="success.main" />
         </Grid>
         <Grid item xs={12} sm={4}>
-          <StatCard title="Annual Savings" value={`$${summary.total_annual_savings.toLocaleString()}`} color="secondary.main" />
+          <StatCard title="Annual Savings" value={`$${Number(summary.total_annual_savings).toLocaleString()}`} color="secondary.main" />
         </Grid>
       </Grid>
 
@@ -69,10 +73,10 @@ export default function RecommendationsPage() {
                     <Typography variant="caption" color="text.secondary">{r.description}</Typography>
                   </TableCell>
                   <TableCell><Chip label={r.recommendation_type.replace(/_/g, ' ')} size="small" /></TableCell>
-                  <TableCell align="right">${r.current_cost.toFixed(2)}</TableCell>
-                  <TableCell align="right">${r.recommended_cost.toFixed(2)}</TableCell>
-                  <TableCell align="right" sx={{ color: 'success.main', fontWeight: 600 }}>${r.monthly_savings.toFixed(2)}</TableCell>
-                  <TableCell align="right">${r.annual_savings.toFixed(2)}</TableCell>
+                  <TableCell align="right">${Number(r.current_cost).toFixed(2)}</TableCell>
+                  <TableCell align="right">${Number(r.recommended_cost).toFixed(2)}</TableCell>
+                  <TableCell align="right" sx={{ color: 'success.main', fontWeight: 600 }}>${Number(r.monthly_savings).toFixed(2)}</TableCell>
+                  <TableCell align="right">${Number(r.annual_savings).toFixed(2)}</TableCell>
                   <TableCell><Chip label={r.status} size="small" color={r.status === 'pending' ? 'warning' : 'default'} /></TableCell>
                 </TableRow>
               ))}

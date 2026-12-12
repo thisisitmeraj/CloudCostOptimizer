@@ -1,60 +1,12 @@
-# Deployment Guide
+# Deployment guide
 
-## Prerequisites
+For local Docker Compose configuration, startup, restart and service addresses, use the [repository README](../README.md). Use [the handoff](../HANDOFF.md) to check build and runtime verification.
 
-- Docker & Docker Compose
-- Azure subscription with Cost Management Reader permissions
-- (Production) Azure CLI, kubectl, Terraform 1.5+
+## Cloud deployment status
 
-## Local Development
+The repository contains Terraform modules for Azure networking, AKS, PostgreSQL and monitoring, Kubernetes manifests, and an Azure DevOps pipeline. These are deployment inputs for M7. Local Compose recovery does not apply them. Live read-only Azure ingestion has its own M3 acceptance criteria in the [roadmap](ROADMAP.md).
 
-### 1. Start infrastructure
-
-```bash
-docker-compose up -d postgres redis
-```
-
-### 2. Configure backend
-
-```bash
-cd backend
-cp .env.example .env
-pip install -r requirements.txt
-```
-
-### 3. Seed demo data
-
-```bash
-python scripts/seed_demo_data.py
-```
-
-### 4. Run backend
-
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-### 5. Run frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:3000 — login with `admin@costoptimizer.local` / `Admin123!`
-
-## Docker Compose (Full Stack)
-
-```bash
-docker-compose up --build
-```
-
-| Service  | URL |
-|----------|-----|
-| Frontend | http://localhost:3000 |
-| API      | http://localhost:8000/api/docs |
-| Postgres | localhost:5432 |
+The following baseline deployment notes describe future cloud work. Validate the target environment, files and permissions during M7.
 
 ## Azure Infrastructure (Terraform)
 

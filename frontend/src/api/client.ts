@@ -32,7 +32,8 @@ client.interceptors.response.use(
           original.headers.Authorization = `Bearer ${data.access_token}`;
           return client(original);
         } catch {
-          localStorage.clear();
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('refresh_token');
           window.location.href = '/login';
         }
       }

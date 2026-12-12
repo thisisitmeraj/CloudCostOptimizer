@@ -1,6 +1,6 @@
 # API Design
 
-Base URL: `/api/v1`
+Routes use the `/api/v1` prefix. The running FastAPI service exposes the [interactive reference](http://localhost:8000/api/docs) and [request and response schemas](http://localhost:8000/api/openapi.json). Subscription filters use the database UUID returned as `id` by `GET /subscriptions`.
 
 ## Authentication
 
@@ -8,19 +8,10 @@ Base URL: `/api/v1`
 |--------|----------|------|-------------|
 | POST | `/auth/register` | Public | Register local user |
 | POST | `/auth/login` | Public | Login, returns JWT |
-| POST | `/auth/refresh` | JWT | Refresh access token |
+| POST | `/auth/refresh` | Refresh token | Exchange a refresh token in the JSON body |
 | GET | `/auth/me` | JWT | Current user profile |
 | GET | `/auth/azure/login` | Public | Redirect to Azure AD |
 | GET | `/auth/azure/callback` | Public | Azure AD OAuth callback |
-
-## Users & RBAC
-
-| Method | Endpoint | Roles | Description |
-|--------|----------|-------|-------------|
-| GET | `/users` | Admin | List users |
-| GET | `/users/{id}` | Admin | Get user |
-| PATCH | `/users/{id}` | Admin | Update user role/status |
-| DELETE | `/users/{id}` | Admin | Deactivate user |
 
 ## Azure Subscriptions
 
@@ -42,7 +33,7 @@ Base URL: `/api/v1`
 | GET | `/costs/top-resources` | All | Top N expensive resources |
 | GET | `/costs/records` | All | Paginated raw records |
 
-Query params: `subscription_id`, `start_date`, `end_date`, `granularity`
+Cost routes support optional subscription filtering. Date filters, result limits and pagination depend on the operation.
 
 ## Waste Detection
 
@@ -75,12 +66,9 @@ Query params: `subscription_id`, `start_date`, `end_date`, `granularity`
 | Method | Endpoint | Roles | Description |
 |--------|----------|-------|-------------|
 | GET | `/alerts` | All | List alerts |
-| GET | `/alerts/{id}` | All | Alert detail |
 | PATCH | `/alerts/{id}/acknowledge` | Admin, Cloud Engineer | Acknowledge alert |
 | GET | `/budgets` | All | List budgets |
 | POST | `/budgets` | Admin, Cloud Engineer | Create budget |
-| PATCH | `/budgets/{id}` | Admin, Cloud Engineer | Update budget |
-| DELETE | `/budgets/{id}` | Admin | Delete budget |
 
 ## Reports
 
@@ -97,11 +85,11 @@ Query params: `subscription_id`, `start_date`, `end_date`, `granularity`
 | GET | `/health` | Public | Liveness probe |
 | GET | `/health/ready` | Public | Readiness (DB check) |
 
-## Response Envelope
+## Paginated responses
 
 ```json
 {
-  "data": {},
+  "data": [],
   "meta": {
     "page": 1,
     "page_size": 20,
@@ -110,15 +98,9 @@ Query params: `subscription_id`, `start_date`, `end_date`, `granularity`
 }
 ```
 
-## Error Format
+## Errors
 
-```json
-{
-  "detail": "Human-readable message",
-  "code": "VALIDATION_ERROR",
-  "errors": []
-}
-```
+The response body contains a `detail` field. FastAPI returns structured details for request-validation errors.
 
 ## HTTP Status Codes
 

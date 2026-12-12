@@ -66,15 +66,15 @@ class AuthService:
         user = result.scalar_one_or_none()
 
         if user:
+            if not user.is_active:
+                raise ValueError("Account is deactivated")
             return user
 
         result = await self.db.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
 
         if user:
-            user.azure_ad_oid = azure_oid
-            await self.db.flush()
-            return user
+            raise ValueError("This email already belongs to another sign-in method")
 
         user = User(
             email=email,

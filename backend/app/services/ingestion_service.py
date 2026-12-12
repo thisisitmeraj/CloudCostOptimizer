@@ -11,7 +11,10 @@ from app.models.cost import CostRecord
 from app.models.ingestion import IngestionLog, IngestionStatus
 from app.models.resource import ResourceInventory, ResourceMetric
 from app.models.subscription import AzureSubscription
-from app.services.azure_client import AzureClient
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.azure_client import AzureClient
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +38,8 @@ class IngestionService:
         await self.db.flush()
 
         try:
+            from app.services.azure_client import AzureClient
+
             client = AzureClient(tenant_id=sub.tenant_id, subscription_id=sub.subscription_id)
 
             cost_count = await self._sync_costs(client, sub.id)
@@ -54,7 +59,7 @@ class IngestionService:
         await self.db.flush()
         return log
 
-    async def _sync_costs(self, client: AzureClient, sub_id: UUID) -> int:
+    async def _sync_costs(self, client: "AzureClient", sub_id: UUID) -> int:
         end_date = date.today() - timedelta(days=1)
         start_date = end_date - timedelta(days=30)
         records = await client.query_costs(start_date, end_date)
@@ -94,7 +99,7 @@ class IngestionService:
 
         return count
 
-    async def _sync_resources(self, client: AzureClient, sub_id: UUID) -> int:
+    async def _sync_resources(self, client: "AzureClient", sub_id: UUID) -> int:
         all_resources = (
             client.list_virtual_machines()
             + client.list_disks()
@@ -131,7 +136,7 @@ class IngestionService:
 
         return count
 
-    async def _sync_metrics(self, client: AzureClient, sub_id: UUID) -> None:
+    async def _sync_metrics(self, client: "AzureClient", sub_id: UUID) -> None:
         result = await self.db.execute(
             select(ResourceInventory).where(
                 ResourceInventory.subscription_id == sub_id,

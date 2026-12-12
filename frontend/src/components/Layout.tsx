@@ -1,13 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import client from '../api/client';
+import type { Subscription } from '../types';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
-  AppBar, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon,
+  Alert, AppBar, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon,
   ListItemText, Toolbar, Typography, Avatar, Menu, MenuItem, Divider,
 } from '@mui/material';
-import {
-  Menu as MenuIcon, Dashboard, DeleteSweep, Lightbulb, TrendingUp,
-  Notifications, Assessment, Logout, Cloud,
-} from '@mui/icons-material';
+import MenuIcon from '@mui/icons-material/Menu';
+import Dashboard from '@mui/icons-material/Dashboard';
+import DeleteSweep from '@mui/icons-material/DeleteSweep';
+import Lightbulb from '@mui/icons-material/Lightbulb';
+import TrendingUp from '@mui/icons-material/TrendingUp';
+import Notifications from '@mui/icons-material/Notifications';
+import Assessment from '@mui/icons-material/Assessment';
+import Logout from '@mui/icons-material/Logout';
+import Cloud from '@mui/icons-material/Cloud';
 import { useAuth } from '../context/AuthContext';
 
 const DRAWER_WIDTH = 260;
@@ -27,6 +34,15 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [sourceError, setSourceError] = useState(false);
+  useEffect(() => {
+    client.get<Subscription[]>('/subscriptions')
+      .then(({ data }) => setSubscriptions(data))
+      .catch(() => setSourceError(true));
+  }, []);
+  const hasDemo = subscriptions.some((s) => s.data_source === 'demo');
+  const hasAzure = subscriptions.some((s) => s.data_source === 'azure');
 
   const drawer = (
     <Box>
@@ -54,11 +70,11 @@ export default function Layout() {
     <Box sx={{ display: 'flex' }}>
       <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
-          <IconButton color="inherit" edge="start" onClick={() => setMobileOpen(!mobileOpen)} sx={{ mr: 2, display: { sm: 'none' } }}>
+          <IconButton aria-label="Open navigation" color="inherit" edge="start" onClick={() => setMobileOpen(!mobileOpen)} sx={{ mr: 2, display: { sm: 'none' } }}>
             <MenuIcon />
           </IconButton>
           <Typography variant="h6" noWrap sx={{ flexGrow: 1 }}>Azure Cloud Cost Optimization</Typography>
-          <IconButton onClick={(e) => setAnchorEl(e.currentTarget)}>
+          <IconButton aria-label="Account menu" onClick={(e) => setAnchorEl(e.currentTarget)}>
             <Avatar sx={{ width: 32, height: 32, bgcolor: 'secondary.main', fontSize: 14 }}>
               {user?.full_name?.charAt(0) || 'U'}
             </Avatar>
@@ -90,7 +106,11 @@ export default function Layout() {
       </Box>
 
       <Box component="main" sx={{ flexGrow: 1, p: 3, width: { sm: `calc(100% - ${DRAWER_WIDTH}px)` }, mt: 8 }}>
-        <Outlet />
+        {sourceError && <Alert severity="warning" sx={{ mb: 2 }}>Subscription data sources could not be loaded.</Alert>}
+        {hasDemo && <Alert severity="info" sx={{ mb: 2 }}>
+          {hasAzure ? 'Workspace totals include simulated demo data and Azure subscription data.' : 'Demo data · This workspace includes simulated costs and resources.'}
+        </Alert>}
+        <Outlet context={subscriptions} />
       </Box>
     </Box>
   );

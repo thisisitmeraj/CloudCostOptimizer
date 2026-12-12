@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
 from app.models.subscription import AzureSubscription
@@ -77,5 +78,7 @@ async def trigger_sync(
     if not sub:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subscription not found")
 
+    if sub.data_source == "demo" or not get_settings().ENABLE_AZURE_SYNC:
+        raise HTTPException(status_code=409, detail="Azure sync is disabled for this subscription")
     background_tasks.add_task(_run_full_sync, subscription_id)
     return MessageResponse(message="Sync started in background")

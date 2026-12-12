@@ -1,5 +1,7 @@
 # Azure Integration Strategy
 
+This design reference describes M3 and later work. The local recovery uses synthetic data. The schedules, cloud permissions and production integrations below still require validation in an authorized Azure environment.
+
 ## Authentication to Azure
 
 ### Service Principal (Recommended for Production)

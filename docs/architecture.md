@@ -2,7 +2,7 @@
 
 ## Overview
 
-A production-grade platform for monitoring, analyzing, forecasting, and optimizing Microsoft Azure cloud costs. The system follows a modular microservice-ready monolith pattern with clear separation between ingestion, analytics, recommendation engines, and presentation layers.
+This document describes the proposed Azure deployment. The worker, scheduled ingestion, Redis dashboard cache and production topology below are design targets. See [local project context](PROJECT_CONTEXT.md) for the implemented Compose stack and [the handoff](../HANDOFF.md) for verification.
 
 ## High-Level Architecture
 

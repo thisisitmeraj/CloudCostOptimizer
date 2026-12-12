@@ -13,6 +13,7 @@ class SubscriptionCreate(BaseModel):
 
 
 class SubscriptionResponse(BaseSchema):
+    data_source: str
     id: UUID
     subscription_id: str
     display_name: str
