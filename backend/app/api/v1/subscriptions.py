@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
 from app.core.subscription_access import require_subscription_access
 from app.models.subscription import AzureSubscription
+from app.models.ingestion import IngestionStatus
 from app.models.user import User, UserRole
 from app.schemas.common import MessageResponse
 from app.schemas.subscription import SubscriptionCreate, SubscriptionResponse
@@ -65,7 +66,10 @@ async def delete_subscription(
 async def _run_full_sync(subscription_id: UUID):
     from app.core.database import AsyncSessionLocal
     async with AsyncSessionLocal() as db:
-        await IngestionService(db).sync_subscription(subscription_id)
+        log = await IngestionService(db).sync_subscription(subscription_id)
+        if log.status != IngestionStatus.COMPLETED:
+            await db.commit()
+            return
         await WasteDetectionService(db).run_scan(subscription_id)
         await RecommendationService(db).generate_from_waste(subscription_id)
         await db.commit()

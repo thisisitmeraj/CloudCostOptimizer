@@ -12,3 +12,7 @@ The current verification checkpoint is [HANDOFF.md](../HANDOFF.md). Completion r
 | M5 | Advanced FinOps | Kubernetes workload allocation, rightsizing and what-if estimates validated with representative usage and pricing. |
 | M6 | Agent-assisted optimization | Auditable investigations, explicit approval before remediation and post-change savings verification. |
 | M7 | Production operations | Deployment, rollback, backups, monitoring, load and recovery tests under documented resource targets. |
+
+M3A covers offline Azure contract work and mocked verification. M3B requires an active Azure subscription for read-only reconciliation and credential, permission, pagination, currency, and metric checks against live responses.
+
+M3A offline acceptance now has a passing 17-test backend suite, including disposable-database tests for duplicate and revised costs, overlapping windows, transaction rollback, checkpoint preservation, retry, and demo separation. Browser-only interaction remains an M2 follow-up. M3B remains blocked on an active Azure subscription.

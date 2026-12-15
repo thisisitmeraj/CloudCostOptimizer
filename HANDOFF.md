@@ -35,3 +35,19 @@ Run commands from the repository root. Preserve the existing Compose project nam
 7. Browser verification. The local login form rendered in both the in-app browser and Brave. Browser control in Brave was interrupted by user input before authentication completed, so dashboard, forecast, recommendation, and report download browser interactions remain unverified. The demo password was cleared from the host clipboard. API-level flows and frontend proxy were verified by `scripts/check_local_demo.py`.
 
 The backend remains at localhost port 8001 and the frontend at port 3000. All changes from this M2 pass are uncommitted. The frontend build retained its existing large-bundle warning.
+
+## M3A offline checkpoint — 2026-12-14
+
+The Azure integration was reviewed at commit `f3fd284` with a clean worktree. The existing SDK inventory methods and REST cost query were retained. A read-only provider protocol now defines the inputs to ingestion. The demo seeder remains isolated from the Azure sync path, and Azure failures never select demo data.
+
+The cost query now follows validated ARM continuation links, limits pages to 100, and retries 429 and transient server responses up to four attempts with bounded delays. Subscription discovery uses the ARM list contract and follows validated links. Inventory uses SDK pagers. Sync starts from a two-day overlap after the last successful run, and cost/resource upserts retain their unique keys. Empty resource IDs are normalized for repeatable cost upserts. Ingestion failures roll back partial writes, record a generic error without credential text, and skip downstream analysis. Unavailable VM CPU metrics raise an error instead of inventing idle utilization. These are local implementation checks only.
+
+Offline tests passed 12/12 in Docker after the final backend build. The new mocked contract tests exercised paginated cost results, a 429 retry, and 401/403 failures without demo fallback. Docker was restarted for this test run. The demo smoke test passed after restarting the frontend; its first attempt ran while the proxy was still starting and failed. Live Azure authentication, discovery, cost ingestion, inventory, metrics, and end-to-end idempotence remain unverified because there is no active subscription. Browser flows remain pending from M2. The user requested M3B be deferred until a subscription is active.
+
+## M3A offline acceptance follow-up
+
+A disposable PostgreSQL database was migrated with Alembic and used for the full backend suite. The final run passed 17/17 tests. Three integration tests synchronized real SQLAlchemy records repeatedly, revised an overlapping cost value, checked counts and expenditure, rejected the reserved demo subscription, and confirmed other subscriptions stayed empty. They also injected inventory and database-write failures, verified that costs and checkpoints rolled back, and successfully retried. A separate test failed the provider after a prior successful sync and confirmed its checkpoint and total were unchanged. A mocked Azure query failed on its second page and raised without returning partial rows. The disposable database was removed after each test run.
+
+The failure path originally called `rollback()` inside a caller-managed transaction and could not persist its failure log. It now uses a nested transaction so partial ingestion rolls back while the failure record remains writable. The final cached backend image was started. `alembic check` reported no upgrade operations, the local demo smoke test passed, and `git diff --check` passed.
+
+Browser flows remain pending because the available browser session could not complete login autonomously without exposing the private demo password. The authenticated proxy smoke test covers the application API behavior. Live Azure verification remains deferred to M3B.

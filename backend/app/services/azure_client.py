@@ -1,14 +1,12 @@
+from __future__ import annotations
+
 import logging
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlparse
 
-from azure.identity import ClientSecretCredential, DefaultAzureCredential
-from azure.mgmt.compute import ComputeManagementClient
-from azure.mgmt.containerservice import ContainerServiceClient
-from azure.mgmt.monitor import MonitorManagementClient
-from azure.mgmt.resource import ResourceManagementClient
-from azure.mgmt.storage import StorageManagementClient
 
 from app.core.config import get_settings
 
@@ -19,12 +17,13 @@ settings = get_settings()
 class AzureClient:
     """Azure SDK client wrapper for cost ingestion and resource inventory."""
 
-    def __init__(self, tenant_id: str | None = None, subscription_id: str | None = None):
+    def __init__(self, tenant_id: str | None = None, subscription_id: str | None = None, credential=None):
         self.tenant_id = tenant_id or settings.AZURE_TENANT_ID
         self.subscription_id = subscription_id or settings.AZURE_SUBSCRIPTION_ID
-        self._credential = self._get_credential()
+        self._credential = credential or self._get_credential()
 
     def _get_credential(self):
+        from azure.identity import ClientSecretCredential, DefaultAzureCredential
         if settings.AZURE_CLIENT_ID and settings.AZURE_CLIENT_SECRET:
             return ClientSecretCredential(
                 tenant_id=self.tenant_id,
@@ -33,24 +32,55 @@ class AzureClient:
             )
         return DefaultAzureCredential()
 
+    async def discover_subscriptions(self) -> list[dict[str, str]]:
+        """Read accessible ARM subscriptions without storing credentials."""
+        import httpx
+
+        token = self._credential.get_token("https://management.azure.com/.default")
+        url = "https://management.azure.com/subscriptions?api-version=2022-12-01"
+        subscriptions = []
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for _ in range(100):
+                response = await client.get(url, headers={"Authorization": f"Bearer {token.token}"})
+                response.raise_for_status()
+                data = response.json()
+                subscriptions.extend({
+                    "subscription_id": item["subscriptionId"],
+                    "display_name": item.get("displayName", ""),
+                    "state": item.get("state", ""),
+                } for item in data.get("value", []))
+                next_link = data.get("nextLink")
+                if not next_link:
+                    return subscriptions
+                parsed = urlparse(next_link)
+                if parsed.scheme != "https" or parsed.netloc != "management.azure.com":
+                    raise ValueError("Invalid Azure continuation URL")
+                url = next_link
+        raise RuntimeError("Azure subscription discovery exceeded page limit")
+
     @property
     def resource_client(self) -> ResourceManagementClient:
+        from azure.mgmt.resource import ResourceManagementClient
         return ResourceManagementClient(self._credential, self.subscription_id)
 
     @property
     def compute_client(self) -> ComputeManagementClient:
+        from azure.mgmt.compute import ComputeManagementClient
         return ComputeManagementClient(self._credential, self.subscription_id)
 
     @property
     def storage_client(self) -> StorageManagementClient:
+        from azure.mgmt.storage import StorageManagementClient
         return StorageManagementClient(self._credential, self.subscription_id)
 
     @property
     def monitor_client(self) -> MonitorManagementClient:
+        from azure.mgmt.monitor import MonitorManagementClient
         return MonitorManagementClient(self._credential, self.subscription_id)
 
     @property
     def aks_client(self) -> ContainerServiceClient:
+        from azure.mgmt.containerservice import ContainerServiceClient
         return ContainerServiceClient(self._credential, self.subscription_id)
 
     async def query_costs(
@@ -85,20 +115,32 @@ class AzureClient:
             },
         }
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                url,
-                json=payload,
-                headers={"Authorization": f"Bearer {token.token}"},
-            )
-            response.raise_for_status()
-            data = response.json()
-
         records = []
-        columns = [c["name"] for c in data.get("properties", {}).get("columns", [])]
-        for row in data.get("properties", {}).get("rows", []):
-            record = dict(zip(columns, row))
-            records.append(record)
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            for _ in range(100):
+                for attempt in range(4):
+                    response = await client.post(
+                        url, json=payload, headers={"Authorization": f"Bearer {token.token}"}
+                    )
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        break
+                    if attempt == 3:
+                        response.raise_for_status()
+                    retry_after = response.headers.get("Retry-After", "")
+                    delay = min(int(retry_after), 8) if retry_after.isdigit() else min(2 ** attempt, 8)
+                    await asyncio.sleep(delay)
+                response.raise_for_status()
+                data = response.json().get("properties", {})
+                columns = [column["name"] for column in data.get("columns", [])]
+                records.extend(dict(zip(columns, row)) for row in data.get("rows", []))
+                next_link = data.get("nextLink")
+                if not next_link:
+                    return records
+                parsed = urlparse(next_link)
+                if parsed.scheme != "https" or parsed.netloc != "management.azure.com":
+                    raise ValueError("Invalid Azure continuation URL")
+                url = next_link
+            raise RuntimeError("Azure cost query exceeded page limit")
         return records
 
     def list_resource_groups(self) -> list[dict[str, Any]]:
@@ -121,7 +163,7 @@ class AzureClient:
                 "resource_group": vm.id.split("/")[4] if vm.id else None,
                 "location": vm.location,
                 "sku": vm.hardware_profile.vm_size if vm.hardware_profile else None,
-                "status": "running",
+                "status": "unknown",
             })
         return vms
 
@@ -134,7 +176,7 @@ class AzureClient:
                 "type": "Microsoft.Compute/disks",
                 "resource_group": disk.id.split("/")[4] if disk.id else None,
                 "location": disk.location,
-                "sku": disk.sku.name.value if disk.sku else None,
+                "sku": str(disk.sku.name) if disk.sku else None,
                 "managed_by": disk.managed_by,
             })
         return disks
@@ -148,7 +190,7 @@ class AzureClient:
                 "type": "Microsoft.Storage/storageAccounts",
                 "resource_group": account.id.split("/")[4] if account.id else None,
                 "location": account.location,
-                "sku": account.sku.name.value if account.sku else None,
+                "sku": str(account.sku.name) if account.sku else None,
             })
         return accounts
 
@@ -169,7 +211,7 @@ class AzureClient:
         end_time = datetime.now(timezone.utc)
         start_time = end_time - timedelta(days=days)
 
-        metrics_data: dict[str, float] = {"cpu_percent": 0.0, "network_bytes": 0.0}
+        metrics_data: dict[str, float] = {}
 
         try:
             cpu_response = self.monitor_client.metrics.list(
@@ -199,7 +241,10 @@ class AzureClient:
                         if d.total is not None:
                             total_network += d.total
             metrics_data["network_bytes"] = total_network
-        except Exception as e:
-            logger.warning("Failed to fetch metrics for %s: %s", resource_id, e)
+            if "cpu_percent" not in metrics_data:
+                raise ValueError("Azure CPU metrics unavailable")
+        except Exception:
+            logger.warning("Failed to fetch Azure metrics")
+            raise
 
         return metrics_data

@@ -12,6 +12,7 @@ from app.models.ingestion import IngestionLog, IngestionStatus
 from app.models.resource import ResourceInventory, ResourceMetric
 from app.models.subscription import AzureSubscription
 from typing import TYPE_CHECKING
+from app.services.cost_provider import CostProvider
 
 if TYPE_CHECKING:
     from app.services.azure_client import AzureClient
@@ -23,9 +24,9 @@ class IngestionService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def sync_subscription(self, subscription_id: UUID) -> IngestionLog:
+    async def sync_subscription(self, subscription_id: UUID, provider: CostProvider | None = None) -> IngestionLog:
         sub = await self.db.get(AzureSubscription, subscription_id)
-        if not sub:
+        if not sub or sub.data_source == "demo":
             raise ValueError("Subscription not found")
 
         log = IngestionLog(
@@ -38,22 +39,23 @@ class IngestionService:
         await self.db.flush()
 
         try:
-            from app.services.azure_client import AzureClient
+            async with self.db.begin_nested():
+                from app.services.azure_client import AzureClient
 
-            client = AzureClient(tenant_id=sub.tenant_id, subscription_id=sub.subscription_id)
+                client = provider or AzureClient(tenant_id=sub.tenant_id, subscription_id=sub.subscription_id)
 
-            cost_count = await self._sync_costs(client, sub.id)
-            resource_count = await self._sync_resources(client, sub.id)
-            await self._sync_metrics(client, sub.id)
+                cost_count = await self._sync_costs(client, sub.id)
+                resource_count = await self._sync_resources(client, sub.id)
+                await self._sync_metrics(client, sub.id)
 
-            sub.last_synced_at = datetime.now(timezone.utc)
-            log.status = IngestionStatus.COMPLETED
-            log.records_processed = cost_count + resource_count
-            log.completed_at = datetime.now(timezone.utc)
-        except Exception as e:
-            logger.exception("Ingestion failed for subscription %s", subscription_id)
+                sub.last_synced_at = datetime.now(timezone.utc)
+                log.status = IngestionStatus.COMPLETED
+                log.records_processed = cost_count + resource_count
+                log.completed_at = datetime.now(timezone.utc)
+        except Exception:
+            logger.error("Ingestion failed for subscription %s", subscription_id)
             log.status = IngestionStatus.FAILED
-            log.error_message = str(e)
+            log.error_message = "Azure ingestion failed; review server diagnostics"
             log.completed_at = datetime.now(timezone.utc)
 
         await self.db.flush()
@@ -61,7 +63,8 @@ class IngestionService:
 
     async def _sync_costs(self, client: "AzureClient", sub_id: UUID) -> int:
         end_date = date.today() - timedelta(days=1)
-        start_date = end_date - timedelta(days=30)
+        sub = await self.db.get(AzureSubscription, sub_id)
+        start_date = min(sub.last_synced_at.date() - timedelta(days=2), end_date) if sub.last_synced_at else end_date - timedelta(days=30)
         records = await client.query_costs(start_date, end_date)
         count = 0
 
@@ -71,9 +74,7 @@ class IngestionService:
                 continue
 
             if isinstance(usage_date_str, int):
-                usage_date = date.fromordinal(
-                    date(1899, 12, 30).toordinal() + usage_date_str
-                )
+                usage_date = date.fromisoformat(str(usage_date_str))
             else:
                 usage_date = date.fromisoformat(str(usage_date_str)[:10])
 
@@ -86,7 +87,7 @@ class IngestionService:
                 usage_date=usage_date,
                 service_name=str(row.get("ServiceName", "Unknown")),
                 resource_group=row.get("ResourceGroup"),
-                resource_id=row.get("ResourceId"),
+                resource_id=row.get("ResourceId") or "",
                 resource_name=row.get("ResourceId", "").split("/")[-1] if row.get("ResourceId") else None,
                 amount=amount,
                 currency=str(row.get("Currency", "USD")),

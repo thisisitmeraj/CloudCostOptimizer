@@ -133,3 +133,6 @@ Each organization can connect multiple Azure subscriptions. Ingestion runs per-s
 - Service principal credentials stored in Azure Key Vault
 - Tokens cached in Redis with TTL matching Azure token expiry
 - Audit log for all sync operations in `ingestion_logs` table
+# M3A offline status
+
+The Azure client uses the ARM subscription list and Cost Management query contracts. Mocked tests cover cost pagination, throttling, and authorization failures. Azure inventory uses SDK pagers. The local demo seeder is a separate source path. Live behavior remains unverified until an active subscription is available. Do not enable synchronization based solely on the offline tests.
