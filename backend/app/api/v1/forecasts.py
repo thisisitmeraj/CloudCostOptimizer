@@ -1,4 +1,5 @@
 from typing import Annotated
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,11 +10,26 @@ from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
 from app.models.forecast import ForecastType
 from app.models.user import User, UserRole
+from app.models.subscription import AzureSubscription
 from app.schemas.common import MessageResponse
 from app.schemas.forecast import ForecastResponse
 from app.services.forecast_service import ForecastService
 
 router = APIRouter(dependencies=[Depends(require_subscription_access)])
+
+
+@router.get("/evaluation")
+async def get_forecast_evaluation(
+    subscription_id: UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    result = await ForecastService(db).evaluate(subscription_id, horizon=30)
+    sub = await db.get(AzureSubscription, subscription_id)
+    return {
+        "subscription_id": subscription_id,
+        "source": sub.data_source if sub else "unknown",
+        "evaluation": asdict(result) if result else None,
+    }
 
 
 @router.get("/monthly", response_model=ForecastResponse)

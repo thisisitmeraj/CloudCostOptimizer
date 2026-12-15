@@ -9,6 +9,7 @@ import RecommendationsPage from './pages/RecommendationsPage';
 import ForecastPage from './pages/ForecastPage';
 import AlertsPage from './pages/AlertsPage';
 import ReportsPage from './pages/ReportsPage';
+import IntelligencePage from './pages/IntelligencePage';
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="forecast" element={<ForecastPage />} />
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="reports" element={<ReportsPage />} />
+        <Route path="intelligence" element={<IntelligencePage />} />
       </Route>
     </Routes>
   );

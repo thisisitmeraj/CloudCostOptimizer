@@ -49,14 +49,21 @@ def main():
     assert float(request("/costs/summary" + scope, token=token)["total_monthly_spend"]) > 0
     for path in ("/costs/records", "/waste/findings", "/recommendations"):
         assert request(path + scope, token=token)["meta"]["total"] > 0, path
+    assert "Generated" in request("/forecast/generate" + scope, token=token, body={})["message"]
     for period in ("monthly", "quarterly", "annual"):
         assert float(request("/forecast/" + period + scope, token=token)["predicted_cost"]) > 0
+    evaluation = request("/forecast/evaluation" + scope, token=token)
+    assert evaluation["source"] == "demo" and evaluation["evaluation"]["evaluations"]
+    anomalies = request("/intelligence/anomalies" + scope, token=token)
+    assert anomalies["source"] == "demo" and anomalies["method"] == "median_absolute_deviation"
+    attribution = request("/intelligence/attribution" + scope, token=token)
+    assert attribution["evidence"] == "observed_cost_records"
     report = request("/reports/generate", token=token, expected=201,
                      body={"subscription_id": sub["id"], "format": "csv"})
     csv = request(f"/reports/{report['id']}/download", token=token, raw=True)
     assert b"Data source" in csv and b",demo" in csv
     print("Passed proxy readiness, login, refresh, access control, cost analytics, "
-          "waste, recommendations, three forecasts and CSV download.")
+          "waste, recommendations, three forecasts, evaluation, anomalies, attribution and CSV download.")
 
 
 if __name__ == "__main__":

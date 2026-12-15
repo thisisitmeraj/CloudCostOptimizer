@@ -1,0 +1,7 @@
+services:
+  backend:
+    volumes:
+      - ./backend:/app:ro
+  frontend:
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro

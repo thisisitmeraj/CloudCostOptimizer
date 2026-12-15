@@ -8,11 +8,15 @@ import SubscriptionSelect from '../components/SubscriptionSelect';
 import { useAuth } from '../context/AuthContext';
 import { isAxiosError } from 'axios';
 
+type Evaluation = { model: string; mae: number; rmse: number; wape: number | null; folds: number };
+type ForecastAnalysis = { source: string; evaluation: { model: string; evaluations: Evaluation[]; observed_days: number; missing_days: number } | null };
+
 export default function ForecastPage() {
   const [subscriptionId, setSubscriptionId] = useState('');
   const [monthly, setMonthly] = useState<Forecast | null>(null);
   const [quarterly, setQuarterly] = useState<Forecast | null>(null);
   const [annual, setAnnual] = useState<Forecast | null>(null);
+  const [analysis, setAnalysis] = useState<ForecastAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { user } = useAuth();
@@ -22,15 +26,17 @@ export default function ForecastPage() {
     setLoading(true);
     setError('');
     try {
-      const [m, q, a] = await Promise.allSettled([
+      const [m, q, a, e] = await Promise.allSettled([
         client.get<Forecast>(`/forecast/monthly?subscription_id=${subscriptionId}`),
         client.get<Forecast>(`/forecast/quarterly?subscription_id=${subscriptionId}`),
         client.get<Forecast>(`/forecast/annual?subscription_id=${subscriptionId}`),
+        client.get<ForecastAnalysis>(`/forecast/evaluation?subscription_id=${subscriptionId}`),
       ]);
       setMonthly(m.status === 'fulfilled' ? m.value.data : null);
       setQuarterly(q.status === 'fulfilled' ? q.value.data : null);
       setAnnual(a.status === 'fulfilled' ? a.value.data : null);
-      if ([m, q, a].some((r) => r.status === 'rejected' && !(isAxiosError(r.reason) && r.reason.response?.status === 404))) {
+      setAnalysis(e.status === 'fulfilled' ? e.value.data : null);
+      if ([m, q, a, e].some((r) => r.status === 'rejected' && !(isAxiosError(r.reason) && r.reason.response?.status === 404))) {
         setError('Could not load all forecast periods.');
       } else if ([m, q, a].every((r) => r.status === 'rejected')) {
         setError('No forecasts are available for this subscription.');
@@ -70,6 +76,7 @@ export default function ForecastPage() {
           setMonthly(null);
           setQuarterly(null);
           setAnnual(null);
+          setAnalysis(null);
           setError('');
         }} />
         <Button variant="contained" onClick={fetchForecasts} disabled={!subscriptionId || loading}>Load Forecasts</Button>
@@ -77,11 +84,12 @@ export default function ForecastPage() {
       </Box>
 
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
+      {analysis && !analysis.evaluation && <Alert severity="info" sx={{ mb: 2 }}>At least 28 observed days spanning 35 days are needed for model evaluation.</Alert>}
       {loading ? <CircularProgress /> : (
         <>
           <Grid container spacing={3} mb={3}>
             <Grid item xs={12} md={4}>
-              <StatCard title="Next Month" value={monthly ? `$${Number(monthly.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={monthly ? `${Number(monthly.lower_bound).toFixed(0)} – ${Number(monthly.upper_bound).toFixed(0)} (95% CI)` : undefined} />
+              <StatCard title="Next Month" value={monthly ? `$${Number(monthly.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={monthly ? `${Number(monthly.lower_bound).toFixed(0)} – ${Number(monthly.upper_bound).toFixed(0)} empirical interval` : undefined} />
             </Grid>
             <Grid item xs={12} md={4}>
               <StatCard title="Next Quarter" value={quarterly ? `$${Number(quarterly.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={quarterly ? `Model: ${quarterly.model_used}` : undefined} />
@@ -89,6 +97,13 @@ export default function ForecastPage() {
             <Grid item xs={12} md={4}>
               <StatCard title="Annual Projection" value={annual ? `$${Number(annual.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={annual ? `${annual.confidence_level}% confidence` : undefined} />
             </Grid>
+          {analysis?.evaluation && <Grid item xs={12}><Card><CardContent>
+            <Typography variant="h6">Model evaluation</Typography>
+            <Typography variant="body2">{analysis.source === 'demo' ? 'Simulated demo costs' : 'Stored Azure costs'} · Selected: {analysis.evaluation.model} · {analysis.evaluation.observed_days} observed days · {analysis.evaluation.missing_days} missing days</Typography>
+            {analysis.evaluation.evaluations.map((item) => <Typography variant="body2" key={item.model}>
+              {item.model}: MAE {item.mae.toFixed(2)}, RMSE {item.rmse.toFixed(2)}, WAPE {item.wape == null ? 'N/A' : `${item.wape.toFixed(1)}%`} ({item.folds} folds)
+            </Typography>)}
+            </CardContent></Card></Grid>}
           </Grid>
 
           {chartData.length > 0 && (

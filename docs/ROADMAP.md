@@ -15,4 +15,6 @@ The current verification checkpoint is [HANDOFF.md](../HANDOFF.md). Completion r
 
 M3A covers offline Azure contract work and mocked verification. M3B requires an active Azure subscription for read-only reconciliation and credential, permission, pagination, currency, and metric checks against live responses.
 
-M3A offline acceptance now has a passing 17-test backend suite, including disposable-database tests for duplicate and revised costs, overlapping windows, transaction rollback, checkpoint preservation, retry, and demo separation. Browser-only interaction remains an M2 follow-up. M3B remains blocked on an active Azure subscription.
+M3A offline acceptance has disposable-database tests for duplicate and revised costs, overlapping windows, transaction rollback, checkpoint preservation, retry, and demo separation. Browser-only interaction remains an M2 follow-up. M3B remains blocked on an active Azure subscription.
+
+M4 offline acceptance: [ML_EVALUATION.md](ML_EVALUATION.md) records reproducible synthetic forecast and anomaly benchmarks, leakage controls, selected model, and limits. The current backend suite passed 27 tests in a disposable database, Alembic found no drift, and the local proxy smoke test exercised forecast regeneration and intelligence endpoints. Live-model accuracy remains unverified.

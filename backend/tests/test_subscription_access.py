@@ -39,7 +39,8 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
         identifier = uuid4()
         paths = (
             "/costs/summary", "/costs/records", "/waste/findings",
-            "/recommendations", "/forecast/monthly", "/alerts",
+            "/recommendations", "/forecast/monthly", "/forecast/evaluation", "/alerts",
+            "/intelligence/anomalies", "/intelligence/attribution",
             "/budgets", "/reports",
         )
         for path in paths:
