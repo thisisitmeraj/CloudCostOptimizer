@@ -13,6 +13,8 @@ The recovery baseline is `main` at `c49116c`. The application runs as a React SP
 
 The local API provides `/api/v1/health` for liveness, `/api/v1/health/ready` for the database check and `/api/openapi.json` for the current request and response schemas. An authenticated browser requests dashboard data from `/api/v1/costs`. Waste detection reads stored resource inventory and metrics. Forecasting consumes historical daily totals and requires at least 28 observed dates spanning 35 days. `/api/v1/forecast/evaluation` exposes rolling backtest scores; `/api/v1/intelligence/anomalies` and `/api/v1/intelligence/attribution` expose observed spending findings for an authorized subscription. A displayed savings estimate is a projection.
 
+`/api/v1/finops` exposes evidence levels, budget outlook, read-only cost scenarios, conflict-aware rankings and local optimization action records. [M5 contracts](M5_FINOPS.md) describe their assumptions and verification requirements. No API endpoint remediates a cloud resource.
+
 Alembic manages the database schema. New installations run `alembic upgrade head` before the API starts. Existing installations run `python -m scripts.stamp_existing_schema` once after validating the baseline schema. Changes to an existing table need a versioned migration and an upgrade test. The repository includes deployment design material for a scheduler, workers and Azure services. Compose currently defines four services and runs background API tasks in the API process.
 
 ## Local-use boundaries

@@ -93,9 +93,9 @@ class WasteDetectionService:
             if cpu < IDLE_CPU_THRESHOLD and network < LOW_NETWORK_BYTES:
                 await self._create_finding(
                     vm, WasteFindingType.IDLE_VM, WasteSeverity.HIGH,
-                    f"VM '{vm.resource_name}' is idle (CPU: {cpu}%, low network)",
+                    f"VM '{vm.resource_name}' may be idle based on the latest CPU and network observations",
                     vm.monthly_cost * Decimal("0.9"),
-                    {"cpu_percent": float(cpu), "network_bytes": float(network)},
+                    {"cpu_percent": float(cpu), "network_bytes": float(network), "evidence_level": "suspected"},
                 )
                 count += 1
         return count
@@ -118,9 +118,9 @@ class WasteDetectionService:
                 savings = vm.monthly_cost * Decimal("0.4")
                 await self._create_finding(
                     vm, WasteFindingType.UNDERUTILIZED, WasteSeverity.MEDIUM,
-                    f"VM '{vm.resource_name}' is underutilized (CPU: {cpu}%)",
+                    f"VM '{vm.resource_name}' may be underutilized based on its latest CPU observation",
                     savings,
-                    {"cpu_percent": float(cpu)},
+                    {"cpu_percent": float(cpu), "evidence_level": "suspected"},
                 )
                 count += 1
         return count
@@ -140,9 +140,10 @@ class WasteDetectionService:
         for account in accounts:
             await self._create_finding(
                 account, WasteFindingType.UNUSED_STORAGE, WasteSeverity.MEDIUM,
-                f"Storage account '{account.resource_name}' has had no access for 60+ days",
-                account.monthly_cost * Decimal("0.8"),
-                {"last_seen": account.last_seen_at.isoformat() if account.last_seen_at else None},
+                f"Storage account '{account.resource_name}' has stale inventory; access telemetry is unavailable",
+                Decimal("0"),
+                {"last_seen": account.last_seen_at.isoformat() if account.last_seen_at else None,
+                 "evidence_level": "insufficient_evidence"},
             )
             count += 1
         return count
@@ -158,12 +159,12 @@ class WasteDetectionService:
 
         for disk in (await self.db.execute(disk_query)).scalars().all():
             managed_by = disk.metadata_.get("managed_by")
-            if not managed_by:
+            if managed_by is None:
                 await self._create_finding(
                     disk, WasteFindingType.UNATTACHED_DISK, WasteSeverity.HIGH,
-                    f"Disk '{disk.resource_name}' is not attached to any VM",
-                    disk.monthly_cost or Decimal("50"),
-                    {"managed_by": managed_by},
+                    f"Disk '{disk.resource_name}' may be unattached; verify attachment metadata",
+                    disk.monthly_cost or Decimal("0"),
+                    {"managed_by": managed_by, "evidence_level": "suspected"},
                 )
                 count += 1
 

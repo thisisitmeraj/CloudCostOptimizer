@@ -41,6 +41,7 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
             "/costs/summary", "/costs/records", "/waste/findings",
             "/recommendations", "/forecast/monthly", "/forecast/evaluation", "/alerts",
             "/intelligence/anomalies", "/intelligence/attribution",
+            "/finops/resources", "/finops/waste-evidence", "/finops/budget-outlook", "/finops/actions",
             "/budgets", "/reports",
         )
         for path in paths:
@@ -57,6 +58,11 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
             ("GET", f"/reports/{identifier}/download", None),
             ("POST", "/reports/generate", {"subscription_id": str(identifier)}),
             ("POST", "/budgets", {"subscription_id": str(identifier), "name": "x", "amount": 10}),
+            ("POST", "/finops/simulate", {"subscription_id": str(identifier), "resource_id": str(uuid4()),
+                                          "action": "schedule", "reduction_fraction": 0.4, "confidence": 0.7,
+                                          "operational_risk": "medium", "effort": "medium"}),
+            ("POST", "/finops/actions", {"subscription_id": str(identifier), "resource_id": str(uuid4()),
+                                         "scenario": "schedule", "projected_savings": 10, "currency": "USD"}),
             ("POST", f"/subscriptions/{identifier}/sync", None),
         )
         for method, path, body in cases:

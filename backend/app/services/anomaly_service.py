@@ -57,6 +57,39 @@ def detect_mad(days: Sequence[date], costs: Sequence[float | None],
     return findings
 
 
+def detect_seasonal_residuals(days: Sequence[date], costs: Sequence[float | None],
+                              *, source: str = "synthetic", threshold: float = 3.0) -> list[CostAnomaly]:
+    """Compare a day with prior observations on the same weekday only."""
+    if len(days) != len(costs):
+        raise ValueError("days and costs must have equal length")
+    if threshold <= 0:
+        raise ValueError("threshold must be positive")
+    values = np.array([float(value) if value is not None else np.nan for value in costs])
+    findings = []
+    for index, amount in enumerate(values):
+        if not np.isfinite(amount):
+            continue
+        previous = [float(values[pos]) for pos in range(max(0, index - 56), index)
+                    if days[pos].weekday() == days[index].weekday() and np.isfinite(values[pos])]
+        if len(previous) < 4:
+            continue
+        expected = float(np.median(previous))
+        scale = max(1.4826 * float(np.median(np.abs(np.asarray(previous) - expected))),
+                    expected * 0.04, 1.0)
+        deviation = float(amount) - expected
+        score = abs(deviation) / scale
+        if score < threshold:
+            continue
+        direction = "above" if deviation > 0 else "below"
+        findings.append(CostAnomaly(
+            day=days[index], amount=float(amount), expected=expected,
+            deviation=deviation, severity="critical" if score >= 6 else "warning",
+            explanation=f"Observed cost is {abs(deviation):.2f} {direction} the prior same-weekday median",
+            source=source,
+        ))
+    return findings
+
+
 def detect_isolation_forest(days: Sequence[date], costs: Sequence[float | None],
                             *, source: str = "synthetic") -> list[CostAnomaly]:
     if len(days) != len(costs):

@@ -55,15 +55,24 @@ def main():
     evaluation = request("/forecast/evaluation" + scope, token=token)
     assert evaluation["source"] == "demo" and evaluation["evaluation"]["evaluations"]
     anomalies = request("/intelligence/anomalies" + scope, token=token)
-    assert anomalies["source"] == "demo" and anomalies["method"] == "median_absolute_deviation"
+    assert anomalies["source"] == "demo" and anomalies["method"] == "seasonal_residuals"
     attribution = request("/intelligence/attribution" + scope, token=token)
     assert attribution["evidence"] == "observed_cost_records"
+    for path in ("/finops/resources", "/finops/waste-evidence", "/finops/budget-outlook", "/finops/actions"):
+        assert isinstance(request(path + scope, token=token), list), path
+    resources = request("/finops/resources" + scope, token=token)
+    if resources:
+        scenario = {"subscription_id": sub["id"], "resource_id": resources[0]["id"],
+                    "action": "schedule", "reduction_fraction": 0.4, "confidence": 0.7,
+                    "operational_risk": "medium", "effort": "medium"}
+        assert request("/finops/simulate", token=token, body=scenario)["read_only"] is True
+        assert len(request("/finops/rank" + scope, token=token, body=[scenario, scenario])) == 1
     report = request("/reports/generate", token=token, expected=201,
                      body={"subscription_id": sub["id"], "format": "csv"})
     csv = request(f"/reports/{report['id']}/download", token=token, raw=True)
     assert b"Data source" in csv and b",demo" in csv
     print("Passed proxy readiness, login, refresh, access control, cost analytics, "
-          "waste, recommendations, three forecasts, evaluation, anomalies, attribution and CSV download.")
+          "waste, recommendations, three forecasts, evaluation, anomalies, attribution, FinOps and CSV download.")
 
 
 if __name__ == "__main__":

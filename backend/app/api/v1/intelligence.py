@@ -11,7 +11,7 @@ from app.core.subscription_access import require_subscription_access
 from app.models.cost import CostRecord
 from app.models.subscription import AzureSubscription
 from app.services.attribution_service import cost_attribution
-from app.services.anomaly_service import detect_mad
+from app.services.anomaly_service import detect_seasonal_residuals
 
 router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
@@ -40,12 +40,12 @@ async def anomalies(
     dates = [start + timedelta(days=offset) for offset in range(days)]
     values = [by_day.get(day) for day in dates]
     source = sub.data_source if sub else "unknown"
-    findings = detect_mad(dates, values, source=source)
+    findings = detect_seasonal_residuals(dates, values, source=source, threshold=4.0)
     return {
         "subscription_id": subscription_id,
         "source": source,
         "observed_days": len(rows),
         "missing_days": days - len(rows),
-        "method": "median_absolute_deviation",
+        "method": "seasonal_residuals",
         "anomalies": findings,
     }

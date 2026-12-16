@@ -10,6 +10,7 @@ from app.models.alert import Alert, AlertType, AlertSeverity
 from app.models.report import Report, ReportType, ReportFormat
 from app.models.ingestion import IngestionLog, IngestionStatus
 from app.models.audit import AuditLog
+from app.models.optimization_action import OptimizationAction, ActionStatus
 
 __all__ = [
     "User",
@@ -38,4 +39,6 @@ __all__ = [
     "IngestionLog",
     "IngestionStatus",
     "AuditLog",
+    "OptimizationAction",
+    "ActionStatus",
 ]
