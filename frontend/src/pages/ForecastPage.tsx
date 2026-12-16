@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Box, Typography, Card, CardContent, Grid, CircularProgress, Button } from '@mui/material';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import client from '../api/client';
@@ -20,6 +20,13 @@ export default function ForecastPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { user } = useAuth();
+
+  useEffect(() => {
+    const sync = () => { setSubscriptionId(localStorage.getItem('cco.subscription') || ''); setMonthly(null); setQuarterly(null); setAnnual(null); setAnalysis(null); };
+    sync();
+    window.addEventListener('cco:subscription', sync);
+    return () => window.removeEventListener('cco:subscription', sync);
+  }, []);
 
   const fetchForecasts = async () => {
     if (!subscriptionId) return;
@@ -67,8 +74,9 @@ export default function ForecastPage() {
 
   return (
     <Box>
-      <Typography variant="h4" fontWeight={700} gutterBottom>Cost Forecasting</Typography>
-      <Typography color="text.secondary" mb={3}>Cost estimates based on historical spending</Typography>
+      <Typography variant="overline" color="primary.main" fontWeight={700}>PREDICTION</Typography>
+      <Typography variant="h4" fontWeight={700} gutterBottom>Cost forecasting</Typography>
+      <Typography color="text.secondary" mb={3}>Historical cost estimates with model scores and an empirical interval.</Typography>
 
       <Box display="flex" gap={2} flexWrap="wrap" mb={3}>
         <SubscriptionSelect value={subscriptionId} disabled={loading} onChange={(id) => {
@@ -85,7 +93,7 @@ export default function ForecastPage() {
 
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
       {analysis && !analysis.evaluation && <Alert severity="info" sx={{ mb: 2 }}>At least 28 observed days spanning 35 days are needed for model evaluation.</Alert>}
-      {loading ? <CircularProgress /> : (
+      {loading ? <Box py={5} textAlign="center"><CircularProgress aria-label="Loading forecasts" /></Box> : (
         <>
           <Grid container spacing={3} mb={3}>
             <Grid item xs={12} md={4}>
@@ -95,7 +103,7 @@ export default function ForecastPage() {
               <StatCard title="Next Quarter" value={quarterly ? `$${Number(quarterly.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={quarterly ? `Model: ${quarterly.model_used}` : undefined} />
             </Grid>
             <Grid item xs={12} md={4}>
-              <StatCard title="Annual Projection" value={annual ? `$${Number(annual.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={annual ? `${annual.confidence_level}% confidence` : undefined} />
+              <StatCard title="Annual Projection" value={annual ? `$${Number(annual.predicted_cost).toLocaleString()}` : 'N/A'} subtitle={annual ? 'Model estimate; interval calibration is unverified on live data' : undefined} />
             </Grid>
           {analysis?.evaluation && <Grid item xs={12}><Card><CardContent>
             <Typography variant="h6">Model evaluation</Typography>
@@ -109,15 +117,15 @@ export default function ForecastPage() {
           {chartData.length > 0 && (
             <Card>
               <CardContent>
-                <Typography variant="h6" gutterBottom>Forecast with Confidence Intervals</Typography>
-                <ResponsiveContainer width="100%" height={350}>
+                <Typography variant="h6" gutterBottom>Forecast estimates and intervals</Typography>
+                <ResponsiveContainer width="100%" height={300}>
                   <AreaChart data={chartData}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="period" />
                     <YAxis tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
                     <Tooltip formatter={(v: number) => `$${v.toLocaleString()}`} />
-                    <Area type="monotone" dataKey="upper" stackId="1" stroke="none" fill="#0078d420" name="Upper Bound" />
-                    <Area type="monotone" dataKey="predicted" stackId="2" stroke="#0078d4" fill="#0078d4" name="Predicted" />
+                    <Area type="monotone" dataKey="upper" stackId="1" stroke="none" fill="#6258d926" name="Upper Bound" isAnimationActive={false} />
+                    <Area type="monotone" dataKey="predicted" stackId="2" stroke="var(--finops-indigo, #6258d9)" fill="#6258d9" name="Predicted" isAnimationActive={false} />
                     <Area type="monotone" dataKey="lower" stackId="3" stroke="none" fill="#ffffff" name="Lower Bound" />
                   </AreaChart>
                 </ResponsiveContainer>

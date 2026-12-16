@@ -11,6 +11,8 @@ import AlertsPage from './pages/AlertsPage';
 import ReportsPage from './pages/ReportsPage';
 import IntelligencePage from './pages/IntelligencePage';
 import AgentControlPage from './pages/AgentControlPage';
+import CostExplorerPage from './pages/CostExplorerPage';
+import SettingsPage from './pages/SettingsPage';
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -37,6 +39,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="costs" element={<CostExplorerPage />} />
         <Route path="waste" element={<WastePage />} />
         <Route path="recommendations" element={<RecommendationsPage />} />
         <Route path="forecast" element={<ForecastPage />} />
@@ -44,6 +47,7 @@ export default function App() {
         <Route path="reports" element={<ReportsPage />} />
         <Route path="intelligence" element={<IntelligencePage />} />
         <Route path="agents" element={<AgentControlPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Chip, Grid, CircularProgress, Alert,
+  TableHead, TableRow, TableContainer, Chip, Grid, CircularProgress, Alert, Button, Stack,
 } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import client from '../api/client';
 import StatCard from '../components/StatCard';
 import type { Recommendation, PaginatedResponse } from '../types';
@@ -15,6 +16,9 @@ export default function RecommendationsPage() {
 
   useEffect(() => {
     const fetchData = async () => {
+      setLoading(true);
+      setRecs([]);
+      setFailed(false);
       try {
         const [recsRes, summaryRes] = await Promise.all([
           client.get<PaginatedResponse<Recommendation>>('/recommendations'),
@@ -28,7 +32,10 @@ export default function RecommendationsPage() {
         setLoading(false);
       }
     };
-    fetchData();
+    void fetchData();
+    const refresh = () => { void fetchData(); };
+    window.addEventListener('cco:subscription', refresh);
+    return () => window.removeEventListener('cco:subscription', refresh);
   }, []);
 
   if (loading) return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
@@ -36,24 +43,28 @@ export default function RecommendationsPage() {
 
   return (
     <Box>
-      <Typography variant="h4" fontWeight={700} gutterBottom>Recommendations</Typography>
-      <Typography color="text.secondary" mb={3}>Actionable cost optimization suggestions</Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={2} mb={3}>
+        <Box><Typography variant="overline" color="primary.main" fontWeight={700}>OPTIMIZATION</Typography>
+          <Typography variant="h4" fontWeight={700}>Recommendations</Typography>
+          <Typography color="text.secondary">Review projected savings before proposing an action.</Typography></Box>
+        <Button component={RouterLink} to="/intelligence" variant="outlined">Open read-only simulator</Button>
+      </Stack>
 
       <Grid container spacing={3} mb={3}>
         <Grid item xs={12} sm={4}>
           <StatCard title="Pending Recommendations" value={String(summary.total_recommendations)} />
         </Grid>
         <Grid item xs={12} sm={4}>
-          <StatCard title="Monthly Savings" value={`$${Number(summary.total_monthly_savings).toLocaleString()}`} color="success.main" />
+          <StatCard title="Potential Monthly Savings" value={`$${Number(summary.total_monthly_savings).toLocaleString()}`} subtitle="Projected; not verified" color="success.main" />
         </Grid>
         <Grid item xs={12} sm={4}>
-          <StatCard title="Annual Savings" value={`$${Number(summary.total_annual_savings).toLocaleString()}`} color="secondary.main" />
+          <StatCard title="Potential Annual Savings" value={`$${Number(summary.total_annual_savings).toLocaleString()}`} subtitle="Projected; not verified" color="secondary.main" />
         </Grid>
       </Grid>
 
       <Card>
         <CardContent>
-          <Table>
+          <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 900 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Recommendation</TableCell>
@@ -81,10 +92,10 @@ export default function RecommendationsPage() {
                 </TableRow>
               ))}
               {recs.length === 0 && (
-                <TableRow><TableCell colSpan={7} align="center">No recommendations yet. Run a waste scan first.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4 }}>No recommendations for this subscription yet.</TableCell></TableRow>
               )}
             </TableBody>
-          </Table>
+          </Table></TableContainer>
         </CardContent>
       </Card>
     </Box>

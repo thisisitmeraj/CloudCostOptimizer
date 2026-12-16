@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Grid, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import client from '../api/client';
 import SubscriptionSelect from '../components/SubscriptionSelect';
 import { useAuth } from '../context/AuthContext';
+import type { Subscription } from '../types';
 
 type Evidence = { source?: string; detail?: string; value?: string | number };
 type AgentOutput = { agent?: string; status?: string; summary?: string; evidence?: Evidence[]; output_json?: { summary?: string; evidence?: Evidence[] } };
@@ -28,6 +30,7 @@ const goals: Array<{value: Goal; label: string}> = [
 
 export default function AgentControlPage() {
   const { user } = useAuth();
+  const subscriptions = useOutletContext<Subscription[]>();
   const [subscriptionId, setSubscriptionId] = useState('');
   const [goal, setGoal] = useState<Goal>(goals[0].value);
   const [runs, setRuns] = useState<Workflow[]>([]);
@@ -35,6 +38,24 @@ export default function AgentControlPage() {
   const [revision, setRevision] = useState<Goal>(goals[0].value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState<'approve' | 'reject' | 'execute' | null>(null);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    if (!subscriptionId && subscriptions.length) {
+      const saved = localStorage.getItem('cco.subscription');
+      setSubscriptionId(subscriptions.find((item) => item.id === saved)?.id || subscriptions[0].id);
+    }
+  }, [subscriptionId, subscriptions]);
+  useEffect(() => {
+    if (!subscriptionId) return;
+    let active = true;
+    setBusy(true);
+    client.get<Workflow[]>('/workflows', { params: { subscription_id: subscriptionId } })
+      .then(({ data }) => { if (active) setRuns(data); })
+      .catch(() => { if (active) setError('Could not load workflow history.'); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [subscriptionId]);
 
   const refresh = async (selectedId?: string) => {
     if (!subscriptionId) return;
@@ -57,7 +78,8 @@ export default function AgentControlPage() {
   };
 
   const submit = async () => {
-    if (!subscriptionId || !goal) return;
+    if (!subscriptionId || !goal || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -71,11 +93,13 @@ export default function AgentControlPage() {
       setError('Could not start the workflow.');
     } finally {
       setBusy(false);
+      busyRef.current = false;
     }
   };
 
   const decide = async (decision: 'approve' | 'reject' | 'revise') => {
-    if (!run || !subscriptionId) return;
+    if (!run || !subscriptionId || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -90,11 +114,15 @@ export default function AgentControlPage() {
     } catch {
       setError(`Could not ${decision} this plan. Refresh to check its latest version.`);
       setBusy(false);
+    } finally {
+      busyRef.current = false;
+      setConfirm(null);
     }
   };
 
   const start = async () => {
-    if (!run || !subscriptionId) return;
+    if (!run || !subscriptionId || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -103,13 +131,16 @@ export default function AgentControlPage() {
     } catch {
       setError('Could not start or recover the workflow.');
       setBusy(false);
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const execute = async () => {
-    if (!run || !subscriptionId) return;
+    if (!run || !subscriptionId || busyRef.current) return;
     const approval = run.approvals?.find((item) => item.decision === 'approved' && !item.consumed_at);
     if (!approval) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -118,49 +149,54 @@ export default function AgentControlPage() {
     } catch {
       setError('Simulated execution failed or the approval is no longer valid. Refresh the workflow.');
       setBusy(false);
+    } finally {
+      busyRef.current = false;
+      setConfirm(null);
     }
   };
 
-  const canDecide = run?.status === 'awaiting_approval' && user?.role !== 'viewer';
+  const canEdit = user?.role === 'admin' || user?.role === 'cloud_engineer';
+  const canDecide = run?.status === 'awaiting_approval' && canEdit;
   const timeline = run?.events || run?.audit || [];
   const plan = run?.plan || (Array.isArray(run?.plan_json) ? run.plan_json : run?.plan_json?.proposals) || [];
-  const canExecute = run?.status === 'approved' && run.approvals?.some((item) => item.decision === 'approved' && !item.consumed_at) && user?.role !== 'viewer';
+  const canExecute = run?.status === 'approved' && run.approvals?.some((item) => item.decision === 'approved' && !item.consumed_at) && canEdit;
 
-  return <Box>
-    <Typography variant="h4" fontWeight={700} gutterBottom>Agent Control Center</Typography>
-    <Alert severity="info" sx={{ mb: 2 }}>Offline deterministic analysis. Approval permits a labelled simulation only; no Azure resource is changed. Estimates are not verified savings.</Alert>
-    <Stack direction="row" gap={2} flexWrap="wrap" mb={2}>
+  return <Box sx={{ maxWidth: 1480, mx: 'auto', pb: 4 }}>
+    <Typography variant="overline" color="secondary.main" fontWeight={700}>AI COMMAND CENTER</Typography>
+    <Typography variant="h4" component="h1" fontWeight={750} gutterBottom>Agent Control</Typography>
+    <Typography color="text.secondary" mb={2}>Investigate expenditure, inspect evidence, and review an optional local simulation.</Typography>
+    <Alert severity="info" sx={{ mb: 3 }}>Deterministic offline analysis. No LLM or Azure remediation runs here. Simulated outcomes are not verified savings.</Alert>
+    <Card sx={{ mb: 3 }}><CardContent><Typography variant="h6" mb={2}>Start an investigation</Typography><Stack direction={{ xs: 'column', md: 'row' }} gap={2} flexWrap="wrap" alignItems={{ md: 'center' }}>
       <SubscriptionSelect value={subscriptionId} disabled={busy} onChange={(id) => { setSubscriptionId(id); setRuns([]); setRun(null); setError(''); }} />
       <TextField select size="small" label="Goal" value={goal} onChange={(event) => setGoal(event.target.value as Goal)} sx={{ minWidth: 300 }}>
         {goals.map((item) => <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>)}
       </TextField>
-      <Button variant="contained" onClick={submit} disabled={!subscriptionId || busy || user?.role === 'viewer'}>Start investigation</Button>
+      <Button variant="contained" onClick={submit} disabled={!subscriptionId || busy || !canEdit}>Run analysis</Button>
       <Button onClick={() => refresh()} disabled={!subscriptionId || busy}>Refresh</Button>
-    </Stack>
+    </Stack></CardContent></Card>
     {busy && <CircularProgress size={22} />}
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-    <Stack gap={2}>
-      <Card><CardContent>
+    <Grid container spacing={2.5}><Grid item xs={12} lg={4}><Card><CardContent>
         <Typography variant="h6">Workflow history</Typography>
-        {runs.length === 0 && <Typography variant="body2">No workflows loaded for this subscription.</Typography>}
+        {runs.length === 0 && <Typography variant="body2" color="text.secondary">{subscriptionId ? 'No workflows for this subscription yet.' : 'Choose a subscription to view workflows.'}</Typography>}
         {runs.map((item) => <Button key={item.id} onClick={() => refresh(item.id)} disabled={busy} sx={{ display: 'block', textAlign: 'left' }}>
-          {item.goal} · {item.status} · {item.created_at || item.id}
+          {goals.find((goalItem) => goalItem.value === item.goal)?.label || item.goal}<br />{item.status.replace(/_/g, ' ')} · {item.created_at ? new Date(item.created_at).toLocaleString() : item.id}
         </Button>)}
-      </CardContent></Card>
+      </CardContent></Card></Grid><Grid item xs={12} lg={8}><Stack gap={2.5}>
       {run && <>
         <Card><CardContent>
           <Typography variant="h6">{goals.find((item) => item.value === run.goal)?.label || run.goal}</Typography>
-          <Typography>Status: {run.status} · Plan version: {run.plan_version ?? 'pending'} · Source: {run.source || 'stored subscription data'}</Typography>
+          <Stack direction="row" gap={1} flexWrap="wrap" my={1}><Chip size="small" color={run.status === 'failed' ? 'error' : run.status === 'awaiting_approval' ? 'warning' : 'info'} label={run.status.replace(/_/g, ' ')} /><Chip size="small" variant="outlined" label={`Plan v${run.plan_version ?? 'pending'}`} /><Chip size="small" variant="outlined" label="Deterministic offline" /></Stack>
           {run.error && <Alert severity="warning" sx={{ mt: 1 }}>{run.error}</Alert>}
           {run.status === 'interrupted' && <Typography variant="body2">This workflow was interrupted. Refresh to inspect recovery status.</Typography>}
           {['queued', 'interrupted', 'failed'].includes(run.status) && <Button onClick={start} disabled={busy}>Run or recover</Button>}
-          {(run.checkpoints || []).map((item, index) => <Typography variant="body2" key={index}>Recovery checkpoint: {item.stage || 'workflow'} · {item.status || 'recorded'} · {item.created_at || ''}</Typography>)}
+          {(run.checkpoints || []).map((item, index) => <Typography variant="body2" color="text.secondary" key={index}>Recovery checkpoint: {item.stage || 'workflow'} · {item.created_at ? new Date(item.created_at).toLocaleString() : 'Time unavailable'}</Typography>)}
         </CardContent></Card>
         <Card><CardContent>
           <Typography variant="h6">Evidence and agent findings</Typography>
           {(run.outputs || []).length === 0 && <Typography variant="body2">Agent findings are pending.</Typography>}
-          {(run.outputs || []).map((output, index) => <Box key={index} py={1}>
-            <Typography fontWeight={600}>{output.agent || 'Specialist'} · {output.status || 'completed'}</Typography>
+          {(run.outputs || []).map((output, index) => <Box key={index} py={1.5} borderBottom={1} borderColor="divider">
+            <Stack direction="row" justifyContent="space-between" gap={1}><Typography fontWeight={650}>{output.agent || 'Specialist'}</Typography><Chip size="small" label={output.status || 'completed'} /></Stack>
             {(output.summary || output.output_json?.summary) ?
               <Typography variant="body2">{output.summary || output.output_json?.summary}</Typography> :
               <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12 }}>{JSON.stringify(output.output_json || {}, null, 2)}</Box>}
@@ -172,28 +208,35 @@ export default function AgentControlPage() {
         <Card><CardContent>
           <Typography variant="h6">Ranked optimization plan</Typography>
           {plan.length === 0 && <Typography variant="body2">No plan is available yet.</Typography>}
-          {plan.map((item, index) => <Box key={index} py={1}>
-            <Typography fontWeight={600}>{item.action || 'Action'} · {item.resource_id || 'No resource'} · expected ${Number(item.expected || 0).toFixed(2)}</Typography>
-            <Typography variant="body2">Risk: {item.risk || 'not assessed'} · {item.explanation || 'No explanation supplied.'}</Typography>
+          {plan.map((item, index) => <Box key={index} p={2} my={1} border={1} borderColor="divider" borderRadius={2}>
+            <Typography fontWeight={650}>{index + 1}. {item.action || 'Action'} · {item.resource_id || 'No resource'}</Typography>
+            <Typography variant="body2">Expected monthly saving: {item.expected == null ? 'Unavailable' : Number(item.expected).toFixed(2)} (stored cost units) · Risk: {item.risk || 'not assessed'}</Typography>
+            <Typography variant="body2" color="text.secondary">{item.explanation || 'No explanation supplied.'}</Typography>
           </Box>)}
           {canDecide && <Stack direction="row" gap={1} flexWrap="wrap" mt={2}>
-            <Button variant="contained" color="success" onClick={() => decide('approve')} disabled={busy}>Approve simulated action</Button>
-            <Button variant="outlined" color="error" onClick={() => decide('reject')} disabled={busy}>Reject</Button>
+            <Button variant="contained" onClick={() => setConfirm('approve')} disabled={busy || !plan.length}>Approve top action</Button>
+            <Button variant="outlined" color="error" onClick={() => setConfirm('reject')} disabled={busy}>Reject</Button>
             <TextField select size="small" label="Revised goal" value={revision} onChange={(event) => setRevision(event.target.value as Goal)} sx={{ minWidth: 280 }}>
               {goals.map((item) => <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>)}
             </TextField>
             <Button onClick={() => decide('revise')} disabled={busy}>Request revision</Button>
           </Stack>}
-          {canExecute && <Button variant="contained" sx={{ mt: 2 }} onClick={execute} disabled={busy}>Execute approved simulation</Button>}
+          {canExecute && <Button variant="contained" sx={{ mt: 2 }} onClick={() => setConfirm('execute')} disabled={busy}>Run approved simulation</Button>}
         </CardContent></Card>
         <Card><CardContent>
           <Typography variant="h6">Activity and audit history</Typography>
           {timeline.length === 0 && <Typography variant="body2">No activity recorded yet.</Typography>}
-          {timeline.map((item, index) => <Typography variant="body2" key={index}>
-            {item.created_at || item.timestamp || 'Time pending'} · {item.agent || item.event || item.kind || 'Workflow'} · {item.status || item.detail || item.detail_json?.summary || ''}
+          {timeline.map((item, index) => <Typography variant="body2" key={index} py={0.5} borderBottom={1} borderColor="divider">
+            {item.created_at ? new Date(item.created_at).toLocaleString() : item.timestamp || 'Time pending'} · {item.agent || item.event || item.kind || 'Workflow'} · {item.status || item.detail || item.detail_json?.summary || ''}
           </Typography>)}
         </CardContent></Card>
       </>}
-    </Stack>
+      {!run && <Card><CardContent sx={{ py: 7, textAlign: 'center' }}><Typography variant="h6">Select or start a workflow</Typography><Typography color="text.secondary">Evidence, plan decisions and audit history appear here.</Typography></CardContent></Card>}
+    </Stack></Grid></Grid>
+    <Dialog open={confirm !== null} onClose={() => !busy && setConfirm(null)} fullWidth maxWidth="sm" aria-labelledby="workflow-confirm-title">
+      <DialogTitle id="workflow-confirm-title">{confirm === 'approve' ? 'Approve the top action?' : confirm === 'reject' ? 'Reject this plan?' : 'Run the approved simulation?'}</DialogTitle>
+      <DialogContent><DialogContentText>{confirm === 'approve' ? 'Approval binds your account to this subscription, plan version and action for 15 minutes.' : confirm === 'reject' ? 'This decision is recorded in the audit history.' : 'This records a local simulation only. No Azure resource changes or verified savings result.'}</DialogContentText></DialogContent>
+      <DialogActions><Button onClick={() => setConfirm(null)} disabled={busy}>Cancel</Button><Button variant="contained" color={confirm === 'reject' ? 'error' : 'primary'} disabled={busy} onClick={() => { if (confirm === 'execute') void execute(); else if (confirm) void decide(confirm); }}>Confirm</Button></DialogActions>
+    </Dialog>
   </Box>;
 }

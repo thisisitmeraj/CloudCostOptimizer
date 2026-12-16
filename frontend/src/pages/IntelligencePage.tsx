@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import client from '../api/client';
 import SubscriptionSelect from '../components/SubscriptionSelect';
@@ -35,6 +35,13 @@ export default function IntelligencePage() {
   const [resourceId, setResourceId] = useState('');
   const [scenario, setScenario] = useState<'shutdown' | 'resize' | 'schedule' | 'remove'>('schedule');
   const [estimate, setEstimate] = useState<{conservative: number; expected: number; optimistic: number} | null>(null);
+
+  useEffect(() => {
+    const sync = () => { setSubscriptionId(localStorage.getItem('cco.subscription') || ''); setAnomalies([]); setContributors([]); setSource(''); setEstimate(null); };
+    sync();
+    window.addEventListener('cco:subscription', sync);
+    return () => window.removeEventListener('cco:subscription', sync);
+  }, []);
 
   const load = async () => {
     if (!subscriptionId) return;

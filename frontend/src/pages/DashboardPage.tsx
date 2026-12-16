@@ -1,146 +1,127 @@
 import { useEffect, useState } from 'react';
-import { Alert, Grid, Typography, Card, CardContent, CircularProgress, Box } from '@mui/material';
-import {
-  PieChart, Pie, Cell, ResponsiveContainer, LineChart, Line,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar,
-} from 'recharts';
+import { Link as RouterLink, useOutletContext } from 'react-router-dom';
+import { Alert, Box, Button, Card, CardContent, Chip, Grid, Skeleton, Stack, Typography } from '@mui/material';
+import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import client from '../api/client';
-import StatCard from '../components/StatCard';
-import type { CostSummary, ServiceCost, ResourceGroupCost, DailyCostTrend, TopResource } from '../types';
+import SubscriptionSelect from '../components/SubscriptionSelect';
+import type { CostSummary, DailyCostTrend, Forecast, Subscription } from '../types';
 
-const COLORS = ['#0078d4', '#107c10', '#ffb900', '#d13438', '#8764b8', '#00b7c3', '#498205'];
+type Budget = { name: string; amount: number | string; spent: number | string; status: string };
+type Anomalies = { anomalies: Array<{ day: string; severity: string; explanation: string }> };
+type Attribution = { currency: string; contributors: Array<{ service_name: string; resource_id: string | null; change_amount: number | string }> };
+type Workflow = { id: string; goal: string; status: string; created_at: string };
+type Overview = { summary: CostSummary; trend: DailyCostTrend[]; forecast: Forecast | null; budgets: Budget[] | null; anomalies: Anomalies | null; attribution: Attribution | null; workflows: Workflow[] | null; savings: number | null };
 
-const formatCurrency = (v: number | string) => `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (value: number | string, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(value));
+const empty = (message: string) => <Typography variant="body2" color="text.secondary">{message}</Typography>;
+
+function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <Card sx={{ height: '100%' }}><CardContent sx={{ p: 3 }}>
+    <Typography variant="overline" color="text.secondary" fontWeight={700} letterSpacing="0.12em">{label}</Typography>
+    <Typography variant="h4" fontWeight={750} letterSpacing="-0.035em" my={1}>{value}</Typography>
+    <Typography variant="body2" color="text.secondary">{detail}</Typography>
+  </CardContent></Card>;
+}
+
+function Heading({ title, href, action }: { title: string; href: string; action: string }) {
+  return <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={2}>
+    <Typography variant="h6" fontWeight={700}>{title}</Typography>
+    <Button component={RouterLink} to={href} size="small" endIcon={<ArrowForwardRounded fontSize="small" />}>{action}</Button>
+  </Stack>;
+}
 
 export default function DashboardPage() {
-  const [loading, setLoading] = useState(true);
-  const [summary, setSummary] = useState<CostSummary | null>(null);
-  const [services, setServices] = useState<ServiceCost[]>([]);
-  const [resourceGroups, setResourceGroups] = useState<ResourceGroupCost[]>([]);
-  const [dailyTrend, setDailyTrend] = useState<DailyCostTrend[]>([]);
-  const [topResources, setTopResources] = useState<TopResource[]>([]);
+  const subscriptions = useOutletContext<Subscription[]>();
+  const [subscriptionId, setSubscriptionId] = useState('');
+  const [data, setData] = useState<Overview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [summaryRes, servicesRes, rgRes, trendRes, topRes] = await Promise.all([
-          client.get<CostSummary>('/costs/summary'),
-          client.get<ServiceCost[]>('/costs/by-service'),
-          client.get<ResourceGroupCost[]>('/costs/by-resource-group'),
-          client.get<DailyCostTrend[]>('/costs/daily-trend'),
-          client.get<TopResource[]>('/costs/top-resources?limit=10'),
-        ]);
-        setSummary(summaryRes.data);
-        setServices(servicesRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
-        setResourceGroups(rgRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
-        setDailyTrend(trendRes.data.map((row) => ({ ...row, amount: Number(row.amount) })));
-        setTopResources(topRes.data);
-      } catch {
-        setSummary(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
+    if (!subscriptions.some((item) => item.id === subscriptionId)) {
+      const saved = localStorage.getItem('cco.subscription');
+      setSubscriptionId(subscriptions.find((item) => item.id === saved)?.id || subscriptions[0]?.id || '');
+    }
+  }, [subscriptions, subscriptionId]);
+
+  useEffect(() => {
+    const sync = () => setSubscriptionId(localStorage.getItem('cco.subscription') || '');
+    window.addEventListener('cco:subscription', sync);
+    return () => window.removeEventListener('cco:subscription', sync);
   }, []);
 
-  if (loading) {
-    return <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>;
-  }
-  if (!summary) return <Alert severity="error">Could not load cost analytics.</Alert>;
+  useEffect(() => {
+    if (!subscriptionId) { setData(null); return; }
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true); setError(''); setData(null);
+      const params = { subscription_id: subscriptionId };
+      const [summary, trend, forecast, budgets, anomalies, attribution, workflows, recommendations] = await Promise.allSettled([
+        client.get<CostSummary>('/costs/summary', { params }),
+        client.get<DailyCostTrend[]>('/costs/daily-trend', { params }),
+        client.get<Forecast>('/forecast/monthly', { params }),
+        client.get<Budget[]>('/finops/budget-outlook', { params }),
+        client.get<Anomalies>('/intelligence/anomalies', { params }),
+        client.get<Attribution>('/intelligence/attribution', { params }),
+        client.get<Workflow[]>('/workflows', { params }),
+        client.get<{ total_monthly_savings: number | string }>('/recommendations/summary', { params }),
+      ]);
+      if (cancelled) return;
+      if (summary.status === 'rejected') { setError('Cost data could not be loaded for this subscription.'); setLoading(false); return; }
+      setData({ summary: summary.value.data,
+        trend: trend.status === 'fulfilled' ? trend.value.data.map((row) => ({ ...row, amount: Number(row.amount) })) : [],
+        forecast: forecast.status === 'fulfilled' ? forecast.value.data : null,
+        budgets: budgets.status === 'fulfilled' ? budgets.value.data : null,
+        anomalies: anomalies.status === 'fulfilled' ? anomalies.value.data : null,
+        attribution: attribution.status === 'fulfilled' ? attribution.value.data : null,
+        workflows: workflows.status === 'fulfilled' ? workflows.value.data : null,
+        savings: recommendations.status === 'fulfilled' ? Number(recommendations.value.data.total_monthly_savings) : null,
+      });
+      setLoading(false);
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [subscriptionId]);
 
-  return (
-    <Box>
-      <Typography variant="h4" fontWeight={700} gutterBottom>Cost Dashboard</Typography>
-      <Typography color="text.secondary" mb={3}>Monitor and analyze your Azure cloud spending</Typography>
-
-      <Grid container spacing={3} mb={3}>
-        <Grid item xs={12} sm={6} md={3}>
-          <StatCard title="Monthly Spend" value={formatCurrency(summary.total_monthly_spend)} growth={Number(summary.growth_percent)} />
-        </Grid>
-        <Grid item xs={12} sm={6} md={3}>
-          <StatCard title="Previous Month" value={formatCurrency(summary?.previous_month_spend || 0)} color="text.primary" />
-        </Grid>
-        <Grid item xs={12} sm={6} md={3}>
-          <StatCard title="Services" value={String(services.length)} subtitle="Active services" color="secondary.main" />
-        </Grid>
-        <Grid item xs={12} sm={6} md={3}>
-          <StatCard title="Resource Groups" value={String(resourceGroups.length)} subtitle="Monitored groups" color="warning.main" />
-        </Grid>
+  const currency = data?.summary.currency || 'USD';
+  const budget = data?.budgets?.[0];
+  const source = subscriptions.find((item) => item.id === subscriptionId)?.data_source;
+  return <Box>
+    <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={2} mb={3}>
+      <Box><Typography variant="overline" color="primary.main" fontWeight={700} letterSpacing="0.14em">FINOPS OVERVIEW</Typography>
+        <Typography variant="h4" fontWeight={750} letterSpacing="-0.035em">Cloud cost command center</Typography>
+        <Typography color="text.secondary">Stored cost evidence and local optimization activity.</Typography></Box>
+      <SubscriptionSelect value={subscriptionId} onChange={(id) => { localStorage.setItem('cco.subscription', id); window.dispatchEvent(new Event('cco:subscription')); }} />
+    </Stack>
+    {source && <Chip size="small" sx={{ mb: 2 }} label={source === 'demo' ? 'Simulated demo subscription' : 'Stored Azure subscription'} color={source === 'demo' ? 'info' : 'primary'} />}
+    {!subscriptionId && <Alert severity="info">Choose an active subscription to view its cost overview.</Alert>}
+    {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
+    {loading && <Grid container spacing={2} aria-label="Loading cost overview">{Array.from({ length: 4 }, (_, i) => <Grid item xs={12} sm={6} lg={3} key={i}><Skeleton variant="rounded" height={150} /></Grid>)}</Grid>}
+    {data && <>
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={12} sm={6} lg={3}><Metric label="Current month" value={money(data.summary.total_monthly_spend, currency)} detail={`${Math.abs(Number(data.summary.growth_percent)).toFixed(1)}% ${Number(data.summary.growth_percent) >= 0 ? 'above' : 'below'} equivalent prior period`} /></Grid>
+        <Grid item xs={12} sm={6} lg={3}><Metric label="Next month forecast" value={data.forecast ? money(data.forecast.predicted_cost, currency) : 'Unavailable'} detail={data.forecast ? `${money(data.forecast.lower_bound, currency)}–${money(data.forecast.upper_bound, currency)} estimated interval` : 'Generate a forecast from observed history'} /></Grid>
+        <Grid item xs={12} sm={6} lg={3}><Metric label="Potential savings" value={data.savings === null ? 'Unavailable' : money(data.savings, currency)} detail="Monthly projection; not verified savings" /></Grid>
+        <Grid item xs={12} sm={6} lg={3}><Metric label="Budget outlook" value={budget ? budget.status.replace(/_/g, ' ') : 'No budget'} detail={budget ? `${budget.name}: ${money(budget.spent, currency)} of ${money(budget.amount, currency)}` : data.budgets === null ? 'Budget service unavailable' : 'Create a budget to monitor breaches'} /></Grid>
       </Grid>
-
-      <Grid container spacing={3} mb={3}>
-        <Grid item xs={12} md={8}>
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>Daily Cost Trend</Typography>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={dailyTrend}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                  <YAxis tickFormatter={(v) => `$${v}`} />
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
-                  <Legend />
-                  <Line type="monotone" dataKey="amount" stroke="#0078d4" strokeWidth={2} dot={false} name="Daily Cost" />
-                </LineChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={12} md={4}>
-          <Card sx={{ height: '100%' }}>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>Spend by Service</Typography>
-              <ResponsiveContainer width="100%" height={300}>
-                <PieChart>
-                  <Pie data={services.slice(0, 7)} dataKey="amount" nameKey="service_name" cx="50%" cy="50%" outerRadius={90} label={({ percentage }) => `${percentage}%`}>
-                    {services.slice(0, 7).map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
-                </PieChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </Grid>
+      <Grid container spacing={2} mb={3}>
+        <Grid item xs={12} lg={8}><Card sx={{ height: '100%' }}><CardContent sx={{ p: 3 }}><Heading title="Spending trend" href="/intelligence" action="Explore" />
+          {data.trend.length ? <Box role="img" aria-label="Daily spending trend" sx={{ height: { xs: 240, md: 300 }, width: '100%' }}><ResponsiveContainer width="100%" height="100%"><AreaChart data={data.trend} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.15} /><XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={28} /><YAxis tickFormatter={(v: number) => money(v, currency)} width={75} tick={{ fontSize: 11 }} /><Tooltip formatter={(v: number) => money(v, currency)} /><Area dataKey="amount" name="Daily cost" type="monotone" stroke="#4F46E5" fill="#4F46E5" fillOpacity={0.12} strokeWidth={2} dot={false} isAnimationActive={false} /></AreaChart></ResponsiveContainer></Box> : empty('No daily cost observations are available.')}
+        </CardContent></Card></Grid>
+        <Grid item xs={12} lg={4}><Card sx={{ height: '100%' }}><CardContent sx={{ p: 3 }}><Heading title="What changed" href="/intelligence" action="Attribution" />
+          {data.attribution === null ? empty('Attribution is unavailable.') : data.attribution.contributors.length === 0 ? empty('No comparable cost records yet.') : data.attribution.contributors.slice(0, 5).map((item, i) => <Stack key={`${item.service_name}-${i}`} direction="row" justifyContent="space-between" gap={2} py={1.2} borderBottom="1px solid" borderColor="divider"><Box minWidth={0}><Typography variant="body2" fontWeight={650} noWrap>{item.service_name}</Typography><Typography variant="caption" color="text.secondary" noWrap>{item.resource_id || 'Unassigned resource'}</Typography></Box><Typography variant="body2" fontWeight={700} color={Number(item.change_amount) > 0 ? 'error.main' : 'success.main'}>{Number(item.change_amount) > 0 ? '+' : ''}{money(item.change_amount, data.attribution?.currency || currency)}</Typography></Stack>)}
+        </CardContent></Card></Grid>
       </Grid>
-
-      <Grid container spacing={3}>
-        <Grid item xs={12} md={6}>
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>Spend by Resource Group</Typography>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={resourceGroups.slice(0, 8)} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis type="number" tickFormatter={(v) => `$${v}`} />
-                  <YAxis type="category" dataKey="resource_group" width={120} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
-                  <Bar dataKey="amount" fill="#107c10" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={12} md={6}>
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>Top Expensive Resources</Typography>
-              <Box sx={{ maxHeight: 300, overflow: 'auto' }}>
-                {topResources.map((r, i) => (
-                  <Box key={i} display="flex" justifyContent="space-between" py={1.5} borderBottom="1px solid #eee">
-                    <Box>
-                      <Typography variant="body2" fontWeight={600}>{r.resource_name || 'Unknown'}</Typography>
-                      <Typography variant="caption" color="text.secondary">{r.service_name} · {r.resource_group}</Typography>
-                    </Box>
-                    <Typography fontWeight={600}>{formatCurrency(r.amount)}</Typography>
-                  </Box>
-                ))}
-                {topResources.length === 0 && <Typography color="text.secondary">No cost data available</Typography>}
-              </Box>
-            </CardContent>
-          </Card>
-        </Grid>
+      <Grid container spacing={2}>
+        <Grid item xs={12} md={6}><Card sx={{ height: '100%' }}><CardContent sx={{ p: 3 }}><Heading title="Anomaly watch" href="/intelligence" action="Investigate" />
+          {data.anomalies === null ? empty('Anomaly analysis is unavailable.') : data.anomalies.anomalies.length === 0 ? empty('No anomalies detected in the selected period.') : data.anomalies.anomalies.slice(0, 3).map((item) => <Box key={item.day} py={1}><Stack direction="row" justifyContent="space-between"><Typography variant="body2" fontWeight={650}>{item.day}</Typography><Chip size="small" label={item.severity} color={item.severity === 'critical' ? 'error' : 'warning'} /></Stack><Typography variant="body2" color="text.secondary">{item.explanation}</Typography></Box>)}
+        </CardContent></Card></Grid>
+        <Grid item xs={12} md={6}><Card sx={{ height: '100%' }}><CardContent sx={{ p: 3 }}><Heading title="Optimization activity" href="/agents" action="Agent Control" />
+          {data.workflows === null ? empty('Workflow history is unavailable.') : data.workflows.length === 0 ? empty('No investigations yet. Start one in Agent Control.') : data.workflows.slice(0, 3).map((item) => <Stack key={item.id} direction="row" justifyContent="space-between" alignItems="center" gap={1} py={1.2} borderBottom="1px solid" borderColor="divider"><Box minWidth={0}><Typography variant="body2" fontWeight={650} noWrap>{item.goal.replace(/_/g, ' ')}</Typography><Typography variant="caption" color="text.secondary">{new Date(item.created_at).toLocaleDateString()}</Typography></Box><Chip size="small" variant="outlined" label={item.status.replace(/_/g, ' ')} /></Stack>)}
+          <Typography variant="caption" color="text.secondary" display="block" mt={2}>Plans remain estimates until verified with observed costs.</Typography>
+        </CardContent></Card></Grid>
       </Grid>
-    </Box>
-  );
+    </>}
+  </Box>;
 }

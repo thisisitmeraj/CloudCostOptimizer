@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
   TableHead, TableRow, Chip, CircularProgress, Alert as ErrorAlert,
+  Grid,
 } from '@mui/material';
 import client from '../api/client';
 import type { Alert, PaginatedResponse } from '../types';
@@ -15,14 +16,24 @@ export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectionKey, setSelectionKey] = useState(0);
+  const [budgets, setBudgets] = useState<Array<{budget_id: string; name: string; amount: number; spent: number; status: string; predicted_breach_date: string | null}>>([]);
   const { user } = useAuth();
 
   useEffect(() => {
-    client.get<PaginatedResponse<Alert>>('/alerts')
-      .then((res) => setAlerts(res.data.data))
+    const sync = () => setSelectionKey((value) => value + 1);
+    window.addEventListener('cco:subscription', sync);
+    return () => window.removeEventListener('cco:subscription', sync);
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    setError('');
+    Promise.all([client.get<PaginatedResponse<Alert>>('/alerts'), client.get('/finops/budget-outlook')])
+      .then(([res, outlook]) => { setAlerts(res.data.data); setBudgets(outlook.data); })
       .catch(() => setError('Could not load alerts.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectionKey]);
 
   const acknowledge = async (id: string) => {
     try {
@@ -39,9 +50,22 @@ export default function AlertsPage() {
   return (
     <Box>
       <Typography variant="h4" fontWeight={700} gutterBottom>Alerts</Typography>
-      <Typography color="text.secondary" mb={3}>Budget thresholds, cost spikes, and anomalies</Typography>
+      <Typography color="text.secondary" mb={3}>Budget outlook and observed alerts for the selected subscription</Typography>
 
       {error && <ErrorAlert severity="error" sx={{ mb: 2 }}>{error}</ErrorAlert>}
+      <Typography variant="h6" mb={1}>Budget outlook</Typography>
+      <Grid container spacing={2} mb={3}>
+        {budgets.map((item) => <Grid item xs={12} md={6} key={item.budget_id}><Card><CardContent>
+          <Box display="flex" justifyContent="space-between" alignItems="center" gap={1} mb={1}>
+            <Typography fontWeight={700}>{item.name}</Typography>
+            <Chip size="small" label={item.status.replace(/_/g, ' ')} color={item.status.includes('breach') ? 'warning' : 'default'} />
+          </Box>
+          <Typography variant="body2" color="text.secondary">Observed {Number(item.spent).toLocaleString()} of {Number(item.amount).toLocaleString()} budget</Typography>
+          {item.predicted_breach_date && <Typography variant="body2">Predicted breach: {item.predicted_breach_date}</Typography>}
+        </CardContent></Card></Grid>)}
+        {!budgets.length && <Grid item xs={12}><ErrorAlert severity="info">No budgets are configured for this subscription.</ErrorAlert></Grid>}
+      </Grid>
+      <Typography variant="h6" mb={1}>Recent alerts</Typography>
       <Card>
         <CardContent>
           <Table>

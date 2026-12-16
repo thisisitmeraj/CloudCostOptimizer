@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Button, TextField, MenuItem, CircularProgress, Alert,
+  TableHead, TableRow, TableContainer, Button, TextField, MenuItem, CircularProgress, Alert,
 } from '@mui/material';
 import Download from '@mui/icons-material/Download';
 import Add from '@mui/icons-material/Add';
@@ -28,6 +28,8 @@ export default function ReportsPage() {
   const { user } = useAuth();
 
   const fetchReports = async () => {
+    setLoading(true);
+    setReports([]);
     try {
       const res = await client.get<PaginatedResponse<Report>>('/reports');
       setReports(res.data.data);
@@ -38,7 +40,12 @@ export default function ReportsPage() {
     }
   };
 
-  useEffect(() => { fetchReports(); }, []);
+  useEffect(() => {
+    void fetchReports();
+    const refresh = () => { void fetchReports(); };
+    window.addEventListener('cco:subscription', refresh);
+    return () => window.removeEventListener('cco:subscription', refresh);
+  }, []);
 
   const generate = async () => {
     if (!subscriptionId) return;
@@ -73,8 +80,9 @@ export default function ReportsPage() {
 
   return (
     <Box>
+      <Typography variant="overline" color="primary.main" fontWeight={700}>EXPORTS</Typography>
       <Typography variant="h4" fontWeight={700} gutterBottom>Reports</Typography>
-      <Typography color="text.secondary" mb={3}>Generate and export cost reports</Typography>
+      <Typography color="text.secondary" mb={3}>Generate and download reports from stored subscription data.</Typography>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {user?.role !== 'viewer' && <Card sx={{ mb: 3 }}>
@@ -95,7 +103,7 @@ export default function ReportsPage() {
 
       <Card>
         <CardContent>
-          <Table>
+          <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 640 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Title</TableCell>
@@ -118,10 +126,10 @@ export default function ReportsPage() {
                 </TableRow>
               ))}
               {reports.length === 0 && (
-                <TableRow><TableCell colSpan={5} align="center">No reports generated yet</TableCell></TableRow>
+                <TableRow><TableCell colSpan={5} align="center" sx={{ py: 4 }}>No reports generated yet.</TableCell></TableRow>
               )}
             </TableBody>
-          </Table>
+          </Table></TableContainer>
         </CardContent>
       </Card>
     </Box>

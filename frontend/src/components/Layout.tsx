@@ -1,121 +1,156 @@
 import { useEffect, useState } from 'react';
+import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Alert, AppBar, Avatar, Box, Breadcrumbs, Chip, Divider, Drawer, IconButton, Link,
+  List, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Select,
+  Stack, Toolbar, Tooltip, Typography, useMediaQuery, useTheme,
+} from '@mui/material';
+import DashboardRounded from '@mui/icons-material/DashboardRounded';
+import ShowChartRounded from '@mui/icons-material/ShowChartRounded';
+import SettingsRounded from '@mui/icons-material/SettingsRounded';
+import StorageRounded from '@mui/icons-material/StorageRounded';
+import AutoGraphRounded from '@mui/icons-material/AutoGraphRounded';
+import TipsAndUpdatesRounded from '@mui/icons-material/TipsAndUpdatesRounded';
+import AccountTreeRounded from '@mui/icons-material/AccountTreeRounded';
+import NotificationsRounded from '@mui/icons-material/NotificationsRounded';
+import DescriptionRounded from '@mui/icons-material/DescriptionRounded';
+import MenuRounded from '@mui/icons-material/MenuRounded';
+import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
+import LightModeRounded from '@mui/icons-material/LightModeRounded';
+import LogoutRounded from '@mui/icons-material/LogoutRounded';
+import CloudDoneRounded from '@mui/icons-material/CloudDoneRounded';
+import CloudOffRounded from '@mui/icons-material/CloudOffRounded';
 import client from '../api/client';
 import type { Subscription } from '../types';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import {
-  Alert, AppBar, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon,
-  ListItemText, Toolbar, Typography, Avatar, Menu, MenuItem, Divider,
-} from '@mui/material';
-import MenuIcon from '@mui/icons-material/Menu';
-import Dashboard from '@mui/icons-material/Dashboard';
-import DeleteSweep from '@mui/icons-material/DeleteSweep';
-import Lightbulb from '@mui/icons-material/Lightbulb';
-import TrendingUp from '@mui/icons-material/TrendingUp';
-import Notifications from '@mui/icons-material/Notifications';
-import Assessment from '@mui/icons-material/Assessment';
-import Logout from '@mui/icons-material/Logout';
-import Cloud from '@mui/icons-material/Cloud';
-import Insights from '@mui/icons-material/Insights';
-import AccountTree from '@mui/icons-material/AccountTree';
 import { useAuth } from '../context/AuthContext';
+import { useAppearance } from '../context/AppearanceContext';
 
-const DRAWER_WIDTH = 260;
-
-const navItems = [
-  { label: 'Dashboard', path: '/', icon: <Dashboard /> },
-  { label: 'Waste Detection', path: '/waste', icon: <DeleteSweep /> },
-  { label: 'Recommendations', path: '/recommendations', icon: <Lightbulb /> },
-  { label: 'Forecasting', path: '/forecast', icon: <TrendingUp /> },
-  { label: 'Cost Intelligence', path: '/intelligence', icon: <Insights /> },
-  { label: 'Agent Control', path: '/agents', icon: <AccountTree /> },
-  { label: 'Alerts', path: '/alerts', icon: <Notifications /> },
-  { label: 'Reports', path: '/reports', icon: <Assessment /> },
+const NAV = [
+  { label: 'Overview', path: '/', icon: <DashboardRounded /> },
+  { label: 'Cost Explorer', path: '/costs', icon: <ShowChartRounded /> },
+  { label: 'Resources & waste', path: '/waste', icon: <StorageRounded /> },
+  { label: 'Cost intelligence', path: '/intelligence', icon: <AutoGraphRounded /> },
+  { label: 'Optimization', path: '/recommendations', icon: <TipsAndUpdatesRounded /> },
+  { label: 'Forecasting', path: '/forecast', icon: <AutoGraphRounded /> },
+  { label: 'Agent Control', path: '/agents', icon: <AccountTreeRounded /> },
+  { label: 'Budgets & alerts', path: '/alerts', icon: <NotificationsRounded /> },
+  { label: 'Reports', path: '/reports', icon: <DescriptionRounded /> },
+  { label: 'Settings', path: '/settings', icon: <SettingsRounded /> },
 ];
 
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('cco.sidebar') === 'collapsed');
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [selectedId, setSelectedId] = useState(() => localStorage.getItem('cco.subscription') || '');
+  const [connection, setConnection] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [sourceError, setSourceError] = useState(false);
   const { user, logout } = useAuth();
+  const { mode, toggle } = useAppearance();
+  const theme = useTheme();
+  const mobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
   const location = useLocation();
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [sourceError, setSourceError] = useState(false);
+  const width = collapsed ? 76 : 244;
+  const active = subscriptions.find((item) => item.id === selectedId);
+  const page = NAV.find((item) => item.path === location.pathname)?.label || 'Workspace';
+
   useEffect(() => {
-    client.get<Subscription[]>('/subscriptions')
-      .then(({ data }) => setSubscriptions(data))
-      .catch(() => setSourceError(true));
+    let live = true;
+    Promise.allSettled([client.get<Subscription[]>('/subscriptions'), client.get('/health/ready')]).then(([list, health]) => {
+      if (!live) return;
+      if (list.status === 'fulfilled') {
+        setSubscriptions(list.value.data);
+        const stored = localStorage.getItem('cco.subscription');
+        const next = list.value.data.find((item) => item.id === stored)?.id || list.value.data[0]?.id || '';
+        setSelectedId(next);
+        if (next) localStorage.setItem('cco.subscription', next);
+      } else setSourceError(true);
+      setConnection(health.status === 'fulfilled' && health.value.data?.database === 'connected' ? 'ready' : 'error');
+    });
+    return () => { live = false; };
   }, []);
-  const hasDemo = subscriptions.some((s) => s.data_source === 'demo');
-  const hasAzure = subscriptions.some((s) => s.data_source === 'azure');
 
-  const drawer = (
-    <Box>
-      <Toolbar sx={{ gap: 1 }}>
-        <Cloud color="primary" />
-        <Typography variant="h6" noWrap fontWeight={700}>Cost Optimizer</Typography>
-      </Toolbar>
-      <Divider />
-      <List>
-        {navItems.map((item) => (
-          <ListItemButton
-            key={item.path}
-            selected={location.pathname === item.path}
-            onClick={() => { navigate(item.path); setMobileOpen(false); }}
-          >
-            <ListItemIcon>{item.icon}</ListItemIcon>
-            <ListItemText primary={item.label} />
-          </ListItemButton>
-        ))}
-      </List>
+  const chooseSubscription = (id: string) => {
+    setSelectedId(id);
+    localStorage.setItem('cco.subscription', id);
+    window.dispatchEvent(new Event('cco:subscription'));
+  };
+  const toggleSidebar = () => setCollapsed((current) => {
+    localStorage.setItem('cco.sidebar', current ? 'expanded' : 'collapsed');
+    return !current;
+  });
+
+  const sidebar = <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <Stack direction="row" alignItems="center" justifyContent={collapsed ? 'center' : 'space-between'} sx={{ px: 2, minHeight: 72 }}>
+      <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minWidth: 0 }}>
+        <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: 'primary.main', color: 'primary.contrastText', display: 'grid', placeItems: 'center', fontWeight: 800 }}>C</Box>
+        {!collapsed && <Box sx={{ minWidth: 0 }}><Typography fontWeight={800} lineHeight={1.1}>CloudCost</Typography><Typography variant="caption" color="text.secondary">OPTIMIZER</Typography></Box>}
+      </Stack>
+      {!mobile && !collapsed && <IconButton aria-label="Collapse sidebar" onClick={toggleSidebar} size="small"><ChevronLeftRounded /></IconButton>}
+    </Stack>
+    <Divider />
+    <List sx={{ px: 1.25, py: 2, flexGrow: 1 }} aria-label="Primary navigation">
+      {NAV.map((item) => <Tooltip key={item.path} title={collapsed ? item.label : ''} placement="right">
+        <ListItemButton component={RouterLink} to={item.path} selected={location.pathname === item.path}
+          onClick={() => setMobileOpen(false)} aria-label={item.label}
+          sx={{ minHeight: 43, mb: .5, borderRadius: 2, justifyContent: collapsed ? 'center' : 'initial',
+            '&.Mui-selected': { bgcolor: 'action.selected', color: 'primary.main' } }}>
+          <ListItemIcon sx={{ minWidth: collapsed ? 0 : 38, color: 'inherit' }}>{item.icon}</ListItemIcon>
+          {!collapsed && <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 14, fontWeight: location.pathname === item.path ? 700 : 500 }} />}
+        </ListItemButton>
+      </Tooltip>)}
+    </List>
+    {!mobile && collapsed && <IconButton aria-label="Expand sidebar" onClick={toggleSidebar} sx={{ mx: 'auto', mb: 2 }}><ChevronRightRounded /></IconButton>}
+    {!collapsed && <Box sx={{ px: 2, pb: 2 }}><Typography variant="caption" color="text.secondary">Deterministic offline analysis · Simulated execution only</Typography></Box>}
+  </Box>;
+
+  return <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+    <Link href="#main-content" sx={{ position: 'fixed', top: -80, left: 8, zIndex: 2000, bgcolor: 'background.paper', p: 1,
+      '&:focus': { top: 8 } }}>Skip to content</Link>
+    <Box component="nav" aria-label="Main navigation" sx={{ width: { md: width }, flexShrink: { md: 0 } }}>
+      <Drawer variant="temporary" open={mobileOpen} onClose={() => setMobileOpen(false)} ModalProps={{ keepMounted: true }}
+        sx={{ display: { xs: 'block', md: 'none' }, '& .MuiDrawer-paper': { width: 244 } }}>{sidebar}</Drawer>
+      <Drawer variant="permanent" open sx={{ display: { xs: 'none', md: 'block' }, '& .MuiDrawer-paper': { width, overflowX: 'hidden', boxSizing: 'border-box', borderRight: 1, borderColor: 'divider' } }}>{sidebar}</Drawer>
     </Box>
-  );
-
-  return (
-    <Box sx={{ display: 'flex' }}>
-      <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar>
-          <IconButton aria-label="Open navigation" color="inherit" edge="start" onClick={() => setMobileOpen(!mobileOpen)} sx={{ mr: 2, display: { sm: 'none' } }}>
-            <MenuIcon />
-          </IconButton>
-          <Typography variant="h6" noWrap sx={{ flexGrow: 1 }}>Azure Cloud Cost Optimization</Typography>
-          <IconButton aria-label="Account menu" onClick={(e) => setAnchorEl(e.currentTarget)}>
-            <Avatar sx={{ width: 32, height: 32, bgcolor: 'secondary.main', fontSize: 14 }}>
-              {user?.full_name?.charAt(0) || 'U'}
-            </Avatar>
-          </IconButton>
+    <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+      <AppBar position="sticky" color="inherit" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Toolbar sx={{ minHeight: 68, gap: 1.5 }}>
+          {mobile && <IconButton aria-label="Open navigation" onClick={() => setMobileOpen(true)}><MenuRounded /></IconButton>}
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}><Breadcrumbs aria-label="Breadcrumb"><Link component={RouterLink} to="/" underline="hover" color="text.secondary">Workspace</Link><Typography color="text.primary" noWrap>{page}</Typography></Breadcrumbs></Box>
+          <Select size="small" value={selectedId} onChange={(event) => chooseSubscription(event.target.value)} displayEmpty
+            inputProps={{ 'aria-label': 'Active subscription' }} sx={{ minWidth: { xs: 116, sm: 180 }, maxWidth: 260, display: { xs: 'none', sm: 'inline-flex' } }}>
+            {!subscriptions.length && <MenuItem value="" disabled>No subscriptions</MenuItem>}
+            {subscriptions.map((item) => <MenuItem key={item.id} value={item.id}>{item.display_name}</MenuItem>)}
+          </Select>
+          <Tooltip title={connection === 'ready' ? 'API and database connected' : connection === 'checking' ? 'Checking connection' : 'Connection unavailable'}>
+            <Chip size="small" icon={connection === 'ready' ? <CloudDoneRounded /> : <CloudOffRounded />}
+              label={connection === 'ready' ? 'Connected' : connection === 'checking' ? 'Checking' : 'Offline'}
+              color={connection === 'ready' ? 'success' : connection === 'checking' ? 'default' : 'error'} variant="outlined" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />
+          </Tooltip>
+          <Tooltip title={`Switch to ${mode === 'dark' ? 'light' : 'dark'} theme`}><IconButton aria-label={`Switch to ${mode === 'dark' ? 'light' : 'dark'} theme`} onClick={toggle}>{mode === 'dark' ? <LightModeRounded /> : <DarkModeRounded />}</IconButton></Tooltip>
+          <IconButton aria-label="Account menu" onClick={(event) => setAnchorEl(event.currentTarget)}><Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{user?.full_name?.charAt(0) || 'U'}</Avatar></IconButton>
           <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
-            <MenuItem disabled>
-              <Typography variant="body2">{user?.email}</Typography>
-            </MenuItem>
-            <MenuItem disabled>
-              <Typography variant="caption" color="text.secondary">Role: {user?.role}</Typography>
-            </MenuItem>
-            <Divider />
-            <MenuItem onClick={() => { logout(); navigate('/login'); }}>
-              <ListItemIcon><Logout fontSize="small" /></ListItemIcon>
-              Logout
-            </MenuItem>
+            <MenuItem disabled>{user?.email}</MenuItem><MenuItem disabled>Role: {user?.role}</MenuItem><Divider />
+            <MenuItem onClick={() => { setAnchorEl(null); logout(); navigate('/login'); }}><LogoutRounded fontSize="small" sx={{ mr: 1 }} />Sign out</MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>
-
-      <Box component="nav" sx={{ width: { sm: DRAWER_WIDTH }, flexShrink: { sm: 0 } }}>
-        <Drawer variant="temporary" open={mobileOpen} onClose={() => setMobileOpen(false)}
-          sx={{ display: { xs: 'block', sm: 'none' }, '& .MuiDrawer-paper': { width: DRAWER_WIDTH } }}>
-          {drawer}
-        </Drawer>
-        <Drawer variant="permanent" sx={{ display: { xs: 'none', sm: 'block' }, '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' } }} open>
-          {drawer}
-        </Drawer>
-      </Box>
-
-      <Box component="main" sx={{ flexGrow: 1, p: 3, width: { sm: `calc(100% - ${DRAWER_WIDTH}px)` }, mt: 8 }}>
-        {sourceError && <Alert severity="warning" sx={{ mb: 2 }}>Subscription data sources could not be loaded.</Alert>}
-        {hasDemo && <Alert severity="info" sx={{ mb: 2 }}>
-          {hasAzure ? 'Workspace totals include simulated demo data and Azure subscription data.' : 'Demo data · This workspace includes simulated costs and resources.'}
-        </Alert>}
+      <Box component="main" id="main-content" sx={{ px: { xs: 2, sm: 3, xl: 4 }, py: { xs: 2, md: 3 }, maxWidth: 1680, mx: 'auto' }}>
+        <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center" sx={{ mb: 2, display: { sm: 'none' } }}>
+          <Select size="small" value={selectedId} onChange={(event) => chooseSubscription(event.target.value)} displayEmpty inputProps={{ 'aria-label': 'Active subscription' }} sx={{ minWidth: 180 }}>
+            {!subscriptions.length && <MenuItem value="" disabled>No subscriptions</MenuItem>}
+            {subscriptions.map((item) => <MenuItem key={item.id} value={item.id}>{item.display_name}</MenuItem>)}
+          </Select>
+          <Chip size="small" label={connection === 'ready' ? 'Connected' : 'Connection unavailable'} color={connection === 'ready' ? 'success' : 'error'} variant="outlined" />
+        </Stack>
+        {sourceError && <Alert severity="warning" sx={{ mb: 2 }}>Subscriptions could not be loaded. Refresh to retry.</Alert>}
+        {active && <Alert severity="info" sx={{ mb: 2 }} icon={false}>{active.data_source === 'demo' ? 'SIMULATED DEMO DATA' : 'STORED AZURE DATA'} · {active.display_name}{active.data_source === 'azure' ? ' · Live access is not verified' : ''}</Alert>}
         <Outlet context={subscriptions} />
       </Box>
     </Box>
-  );
+  </Box>;
 }

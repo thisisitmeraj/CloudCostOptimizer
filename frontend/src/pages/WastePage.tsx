@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Box, Typography, Card, CardContent, Table, TableBody, TableCell,
-  TableHead, TableRow, Chip, Button, CircularProgress, Grid, Alert,
+  TableHead, TableRow, TableContainer, Chip, Button, CircularProgress, Grid, Alert, Stack,
 } from '@mui/material';
 import PlayArrow from '@mui/icons-material/PlayArrow';
 import client from '../api/client';
@@ -23,6 +23,8 @@ export default function WastePage() {
   const { user } = useAuth();
 
   const fetchData = async () => {
+    setLoading(true);
+    setFindings([]);
     try {
       const [findingsRes, summaryRes] = await Promise.all([
         client.get<PaginatedResponse<WasteFinding>>('/waste/findings'),
@@ -38,7 +40,12 @@ export default function WastePage() {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => {
+    void fetchData();
+    const refresh = () => { void fetchData(); };
+    window.addEventListener('cco:subscription', refresh);
+    return () => window.removeEventListener('cco:subscription', refresh);
+  }, []);
 
   const handleScan = async () => {
     setScanning(true);
@@ -58,15 +65,16 @@ export default function WastePage() {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={2} mb={3}>
         <Box>
-          <Typography variant="h4" fontWeight={700}>Waste Detection</Typography>
-          <Typography color="text.secondary">Identify idle and underutilized Azure resources</Typography>
+          <Typography variant="overline" color="primary.main" fontWeight={700}>RESOURCES</Typography>
+          <Typography variant="h4" fontWeight={700}>Waste evidence</Typography>
+          <Typography color="text.secondary">Review measured findings and evidence before taking action.</Typography>
         </Box>
         {user?.role !== 'viewer' && <Button variant="contained" startIcon={<PlayArrow />} onClick={handleScan} disabled={scanning}>
           {scanning ? 'Scanning...' : 'Run Scan'}
         </Button>}
-      </Box>
+      </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {notice && <Alert severity="info" sx={{ mb: 2 }} action={<Button onClick={fetchData}>Refresh</Button>}>{notice}</Alert>}
@@ -75,13 +83,13 @@ export default function WastePage() {
           <StatCard title="Open Findings" value={String(summary.total_findings)} color="warning.main" />
         </Grid>
         <Grid item xs={12} sm={6}>
-          <StatCard title="Potential Monthly Savings" value={`$${Number(summary.total_monthly_savings).toLocaleString()}`} color="success.main" />
+          <StatCard title="Potential Monthly Savings" value={`$${Number(summary.total_monthly_savings).toLocaleString()}`} subtitle="Estimate; not verified savings" color="success.main" />
         </Grid>
       </Grid>
 
       <Card>
         <CardContent>
-          <Table>
+          <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Type</TableCell>
@@ -102,10 +110,10 @@ export default function WastePage() {
                 </TableRow>
               ))}
               {findings.length === 0 && (
-                <TableRow><TableCell colSpan={5} align="center">No waste findings. Run a scan to detect waste.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={5} align="center" sx={{ py: 4 }}>No findings yet. Run a scan when inventory and utilization evidence are available.</TableCell></TableRow>
               )}
             </TableBody>
-          </Table>
+          </Table></TableContainer>
         </CardContent>
       </Card>
     </Box>
