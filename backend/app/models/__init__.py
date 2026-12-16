@@ -11,6 +11,7 @@ from app.models.report import Report, ReportType, ReportFormat
 from app.models.ingestion import IngestionLog, IngestionStatus
 from app.models.audit import AuditLog
 from app.models.optimization_action import OptimizationAction, ActionStatus
+from app.models.workflow import WorkflowRun, AgentOutput, WorkflowCheckpoint, WorkflowEvent, WorkflowApproval
 
 __all__ = [
     "User",
@@ -41,4 +42,9 @@ __all__ = [
     "AuditLog",
     "OptimizationAction",
     "ActionStatus",
+    "WorkflowRun",
+    "AgentOutput",
+    "WorkflowCheckpoint",
+    "WorkflowEvent",
+    "WorkflowApproval",
 ]

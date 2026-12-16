@@ -98,12 +98,12 @@ export default function IntelligencePage() {
       <Card><CardContent>
         <Typography variant="h6">Budget outlook</Typography>
         {budgets.length === 0 && <Typography>No budgets configured.</Typography>}
-        {budgets.map((item) => <Typography key={item.name}>{item.name}: {item.status.replaceAll('_', ' ')}{item.predicted_breach_date ? ` · Expected breach ${item.predicted_breach_date}` : ''}</Typography>)}
+        {budgets.map((item) => <Typography key={item.name}>{item.name}: {item.status.replace(/_/g, ' ')}{item.predicted_breach_date ? ` · Expected breach ${item.predicted_breach_date}` : ''}</Typography>)}
       </CardContent></Card>
       <Card><CardContent>
         <Typography variant="h6">Waste evidence</Typography>
         {waste.length === 0 && <Typography>No inventory observations available.</Typography>}
-        {waste.map((item) => <Typography key={item.resource_id}>{item.resource_id}: {item.level.replaceAll('_', ' ')} · {item.reasons.join('; ')}</Typography>)}
+        {waste.map((item) => <Typography key={item.resource_id}>{item.resource_id}: {item.level.replace(/_/g, ' ')} · {item.reasons.join('; ')}</Typography>)}
       </CardContent></Card>
       <Card><CardContent>
         <Typography variant="h6">Read-only cost scenario</Typography>

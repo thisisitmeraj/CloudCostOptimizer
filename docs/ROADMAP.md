@@ -20,3 +20,5 @@ M3A offline acceptance has disposable-database tests for duplicate and revised c
 M4 offline acceptance: [ML_EVALUATION.md](ML_EVALUATION.md) records reproducible synthetic forecast and anomaly benchmarks, leakage controls, selected model, and limits. The current backend suite passed 27 tests in a disposable database, Alembic found no drift, and the local proxy smoke test exercised forecast regeneration and intelligence endpoints. Live-model accuracy remains unverified.
 
 M5 offline work adds evidence levels, conservative/expected/optimistic scenario estimates, conflict-aware ranking, uncertainty-aware budget outlook, local action lifecycle tracking and held-out anomaly evaluation. See [M5_FINOPS.md](M5_FINOPS.md). M6 remains a contract only: no autonomous remediation is enabled. M3B remains deferred.
+
+M6 offline work adds fixed-goal deterministic specialist orchestration, durable workflow and approval records, subscription-scoped control endpoints, and a React control center. [M6_AGENTIC.md](M6_AGENTIC.md) records the engine decision, approval policy and measured overlap. Simulated execution remains local; M3B remains deferred.

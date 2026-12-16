@@ -16,6 +16,7 @@ import Assessment from '@mui/icons-material/Assessment';
 import Logout from '@mui/icons-material/Logout';
 import Cloud from '@mui/icons-material/Cloud';
 import Insights from '@mui/icons-material/Insights';
+import AccountTree from '@mui/icons-material/AccountTree';
 import { useAuth } from '../context/AuthContext';
 
 const DRAWER_WIDTH = 260;
@@ -26,6 +27,7 @@ const navItems = [
   { label: 'Recommendations', path: '/recommendations', icon: <Lightbulb /> },
   { label: 'Forecasting', path: '/forecast', icon: <TrendingUp /> },
   { label: 'Cost Intelligence', path: '/intelligence', icon: <Insights /> },
+  { label: 'Agent Control', path: '/agents', icon: <AccountTree /> },
   { label: 'Alerts', path: '/alerts', icon: <Notifications /> },
   { label: 'Reports', path: '/reports', icon: <Assessment /> },
 ];

@@ -15,6 +15,8 @@ The local API provides `/api/v1/health` for liveness, `/api/v1/health/ready` for
 
 `/api/v1/finops` exposes evidence levels, budget outlook, read-only cost scenarios, conflict-aware rankings and local optimization action records. [M5 contracts](M5_FINOPS.md) describe their assumptions and verification requirements. No API endpoint remediates a cloud resource.
 
+`/api/v1/workflows` provides [M6 deterministic offline workflows](M6_AGENTIC.md) and approval-bound local simulations. The React Agent Control Center displays the persisted plan, agent outputs, checkpoints and audit events. It does not issue Azure mutations or invoke an LLM.
+
 Alembic manages the database schema. New installations run `alembic upgrade head` before the API starts. Existing installations run `python -m scripts.stamp_existing_schema` once after validating the baseline schema. Changes to an existing table need a versioned migration and an upgrade test. The repository includes deployment design material for a scheduler, workers and Azure services. Compose currently defines four services and runs background API tasks in the API process.
 
 ## Local-use boundaries
