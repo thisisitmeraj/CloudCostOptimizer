@@ -27,11 +27,14 @@ export default function AlertsPage() {
   }, []);
 
   useEffect(() => {
+    const selected = localStorage.getItem('cco.subscription');
     setLoading(true);
     setError('');
+    setAlerts([]);
+    setBudgets([]);
     Promise.all([client.get<PaginatedResponse<Alert>>('/alerts'), client.get('/finops/budget-outlook')])
-      .then(([res, outlook]) => { setAlerts(res.data.data); setBudgets(outlook.data); })
-      .catch(() => setError('Could not load alerts.'))
+      .then(([res, outlook]) => { if (localStorage.getItem('cco.subscription') === selected) { setAlerts(res.data.data); setBudgets(outlook.data); } })
+      .catch(() => { if (localStorage.getItem('cco.subscription') === selected) setError('Could not load alerts.'); })
       .finally(() => setLoading(false));
   }, [selectionKey]);
 

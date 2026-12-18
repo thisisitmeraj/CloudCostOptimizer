@@ -17,6 +17,7 @@ export default function CostExplorerPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    setSummary(null); setTrend([]); setServices([]); setGroups([]);
     if (!subscriptionId) return;
     let live = true;
     setLoading(true);

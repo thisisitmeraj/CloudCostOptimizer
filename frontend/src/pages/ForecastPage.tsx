@@ -39,6 +39,7 @@ export default function ForecastPage() {
         client.get<Forecast>(`/forecast/annual?subscription_id=${subscriptionId}`),
         client.get<ForecastAnalysis>(`/forecast/evaluation?subscription_id=${subscriptionId}`),
       ]);
+      if (localStorage.getItem('cco.subscription') !== subscriptionId) return;
       setMonthly(m.status === 'fulfilled' ? m.value.data : null);
       setQuarterly(q.status === 'fulfilled' ? q.value.data : null);
       setAnnual(a.status === 'fulfilled' ? a.value.data : null);

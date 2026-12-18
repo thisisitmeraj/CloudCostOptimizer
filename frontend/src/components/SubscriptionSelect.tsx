@@ -33,7 +33,7 @@ export default function SubscriptionSelect({ value, onChange, disabled }: {
       }}>
       {subscriptions.map((sub) => (
         <MenuItem value={sub.id} key={sub.id}>
-          {sub.display_name}{sub.data_source === 'demo' ? ' (simulated)' : ''}
+          {sub.display_name}
         </MenuItem>
       ))}
     </TextField>

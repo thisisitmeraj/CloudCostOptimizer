@@ -23,18 +23,19 @@ export default function WastePage() {
   const { user } = useAuth();
 
   const fetchData = async () => {
+    const selected = localStorage.getItem('cco.subscription');
     setLoading(true);
     setFindings([]);
+    setSummary({ total_findings: 0, total_monthly_savings: 0 });
+    setNotice('');
     try {
       const [findingsRes, summaryRes] = await Promise.all([
         client.get<PaginatedResponse<WasteFinding>>('/waste/findings'),
         client.get('/waste/summary'),
       ]);
-      setFindings(findingsRes.data.data);
-      setSummary(summaryRes.data);
-      setError('');
+      if (localStorage.getItem('cco.subscription') === selected) { setFindings(findingsRes.data.data); setSummary(summaryRes.data); setError(''); }
     } catch {
-      setError('Could not load waste findings.');
+      if (localStorage.getItem('cco.subscription') === selected) setError('Could not load waste findings.');
     } finally {
       setLoading(false);
     }
@@ -48,11 +49,11 @@ export default function WastePage() {
   }, []);
 
   const handleScan = async () => {
+    const selected = localStorage.getItem('cco.subscription');
     setScanning(true);
     try {
       const { data } = await client.post('/waste/scan');
-      setNotice(data.message);
-      await fetchData();
+      if (localStorage.getItem('cco.subscription') === selected) { setNotice(data.message); await fetchData(); }
     } catch {
       setError('Could not start the waste scan.');
       setNotice('');

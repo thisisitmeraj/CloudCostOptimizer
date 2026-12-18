@@ -67,11 +67,20 @@ export default function Layout() {
         const stored = localStorage.getItem('cco.subscription');
         const next = list.value.data.find((item) => item.id === stored)?.id || list.value.data[0]?.id || '';
         setSelectedId(next);
-        if (next) localStorage.setItem('cco.subscription', next);
+        if (next && next !== stored) {
+          localStorage.setItem('cco.subscription', next);
+          window.dispatchEvent(new Event('cco:subscription'));
+        }
       } else setSourceError(true);
       setConnection(health.status === 'fulfilled' && health.value.data?.database === 'connected' ? 'ready' : 'error');
     });
     return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setSelectedId(localStorage.getItem('cco.subscription') || '');
+    window.addEventListener('cco:subscription', sync);
+    return () => window.removeEventListener('cco:subscription', sync);
   }, []);
 
   const chooseSubscription = (id: string) => {
@@ -149,7 +158,7 @@ export default function Layout() {
         </Stack>
         {sourceError && <Alert severity="warning" sx={{ mb: 2 }}>Subscriptions could not be loaded. Refresh to retry.</Alert>}
         {active && <Alert severity="info" sx={{ mb: 2 }} icon={false}>{active.data_source === 'demo' ? 'SIMULATED DEMO DATA' : 'STORED AZURE DATA'} · {active.display_name}{active.data_source === 'azure' ? ' · Live access is not verified' : ''}</Alert>}
-        <Outlet context={subscriptions} />
+        <Outlet key={selectedId} context={subscriptions} />
       </Box>
     </Box>
   </Box>;

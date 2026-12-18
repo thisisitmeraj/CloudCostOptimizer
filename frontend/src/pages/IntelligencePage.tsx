@@ -37,7 +37,7 @@ export default function IntelligencePage() {
   const [estimate, setEstimate] = useState<{conservative: number; expected: number; optimistic: number} | null>(null);
 
   useEffect(() => {
-    const sync = () => { setSubscriptionId(localStorage.getItem('cco.subscription') || ''); setAnomalies([]); setContributors([]); setSource(''); setEstimate(null); };
+    const sync = () => { setSubscriptionId(localStorage.getItem('cco.subscription') || ''); setAnomalies([]); setContributors([]); setSource(''); setEstimate(null); setBudgets([]); setWaste([]); setResources([]); setActions([]); setResourceId(''); setTotalChange(0); setError(''); };
     sync();
     window.addEventListener('cco:subscription', sync);
     return () => window.removeEventListener('cco:subscription', sync);
@@ -57,6 +57,7 @@ export default function IntelligencePage() {
         client.get('/finops/resources', { params }),
         client.get('/finops/actions', { params }),
       ]);
+      if (localStorage.getItem('cco.subscription') !== subscriptionId) return;
       setAnomalies(anomalyResult.data.anomalies);
       setContributors(attributionResult.data.contributors);
       setTotalChange(Number(attributionResult.data.total_change));
@@ -66,7 +67,7 @@ export default function IntelligencePage() {
       setResources(resourceResult.data);
       setActions(actionResult.data);
     } catch {
-      setError('Could not load cost intelligence.');
+      if (localStorage.getItem('cco.subscription') === subscriptionId) setError('Could not load cost intelligence.');
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export default function IntelligencePage() {
         reduction_fraction: scenario === 'shutdown' || scenario === 'remove' ? 1 : 0.4,
         confidence: 0.7, operational_risk: 'medium', effort: 'medium',
       });
-      setEstimate(result.data);
+      if (localStorage.getItem('cco.subscription') === subscriptionId) setEstimate(result.data);
     } catch { setError('Could not calculate this scenario.'); }
   };
 

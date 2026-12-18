@@ -28,13 +28,15 @@ export default function ReportsPage() {
   const { user } = useAuth();
 
   const fetchReports = async () => {
+    const selected = localStorage.getItem('cco.subscription');
     setLoading(true);
     setReports([]);
+    setError('');
     try {
       const res = await client.get<PaginatedResponse<Report>>('/reports');
-      setReports(res.data.data);
+      if (localStorage.getItem('cco.subscription') === selected) setReports(res.data.data);
     } catch {
-      setError('Could not load the report list.');
+      if (localStorage.getItem('cco.subscription') === selected) setError('Could not load the report list.');
     } finally {
       setLoading(false);
     }
@@ -42,18 +44,20 @@ export default function ReportsPage() {
 
   useEffect(() => {
     void fetchReports();
-    const refresh = () => { void fetchReports(); };
+    const refresh = () => { setSubscriptionId(localStorage.getItem('cco.subscription') || ''); void fetchReports(); };
+    setSubscriptionId(localStorage.getItem('cco.subscription') || '');
     window.addEventListener('cco:subscription', refresh);
     return () => window.removeEventListener('cco:subscription', refresh);
   }, []);
 
   const generate = async () => {
     if (!subscriptionId) return;
+    const selected = subscriptionId;
     setGenerating(true);
     setError('');
     try {
       await client.post('/reports/generate', { subscription_id: subscriptionId, report_type: 'monthly', format });
-      await fetchReports();
+      if (localStorage.getItem('cco.subscription') === selected) await fetchReports();
     } catch {
       setError('Could not generate the report.');
     } finally {

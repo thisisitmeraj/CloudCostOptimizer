@@ -16,18 +16,19 @@ export default function RecommendationsPage() {
 
   useEffect(() => {
     const fetchData = async () => {
+      const selected = localStorage.getItem('cco.subscription');
       setLoading(true);
       setRecs([]);
+      setSummary({ total_recommendations: 0, total_monthly_savings: 0, total_annual_savings: 0 });
       setFailed(false);
       try {
         const [recsRes, summaryRes] = await Promise.all([
           client.get<PaginatedResponse<Recommendation>>('/recommendations'),
           client.get('/recommendations/summary'),
         ]);
-        setRecs(recsRes.data.data);
-        setSummary(summaryRes.data);
+        if (localStorage.getItem('cco.subscription') === selected) { setRecs(recsRes.data.data); setSummary(summaryRes.data); }
       } catch {
-        setFailed(true);
+        if (localStorage.getItem('cco.subscription') === selected) setFailed(true);
       } finally {
         setLoading(false);
       }
