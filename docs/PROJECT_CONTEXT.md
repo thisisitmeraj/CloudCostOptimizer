@@ -32,3 +32,7 @@ The React shell in `frontend/src/components/Layout.tsx` owns navigation, the act
 ## M7B advisory reasoning boundary
 
 The existing `backend/app/services/agent_workflow.py` remains the durable six-role engine. `llm_provider.py` is an optional, disabled-by-default adapter used only for evidence-linked advice. `schemas/llm.py` validates its structured result. The workflow API accepts fixed goals or bounded natural-language goals, and the Agent Control Center displays the persisted reasoning mode and limits. All savings, forecasts, actions, approvals and simulation outcomes continue to come from deterministic services and PostgreSQL records. [M7B contracts](M7B_LLM_INTEGRATION.md) describe configuration and security boundaries.
+
+## M7C test layout
+
+`docker-compose.e2e.yml` and `scripts/e2e/run.ps1` run a separate `cco_m7c` project with disposable synthetic users, subscriptions and costs. `backend/scripts/seed_e2e_data.py` refuses any database other than `costoptimizer_e2e`. `frontend/e2e` contains one-worker Playwright tests for auth, subscription isolation and stale responses, financial pages, workflows, navigation and basic accessibility. [M7C evidence](M7C_E2E_TESTING.md) records reproduction commands, actual results and remaining coverage limits. This test stack does not alter the preserved application database.

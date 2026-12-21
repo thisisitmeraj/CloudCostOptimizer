@@ -12,6 +12,8 @@ venv/
 node_modules/
 dist/
 *.local
+frontend/playwright-report/
+frontend/test-results/
 
 # IDE
 .idea/

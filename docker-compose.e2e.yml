@@ -1,0 +1,19 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: costoptimizer_e2e
+    ports: !override
+      - "127.0.0.1:5543:5432"
+  redis:
+    ports: !override
+      - "127.0.0.1:6389:6379"
+  backend:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD_URLENCODED:-${POSTGRES_PASSWORD}}@postgres:5432/costoptimizer_e2e
+      LLM_ENABLED: "false"
+      E2E_TEST_PASSWORD: ${E2E_TEST_PASSWORD:?Set an isolated test password}
+    ports: !override
+      - "127.0.0.1:8101:8000"
+  frontend:
+    ports: !override
+      - "127.0.0.1:3100:80"
