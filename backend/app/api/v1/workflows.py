@@ -20,13 +20,16 @@ from app.models.resource import ResourceInventory
 from app.models.user import User, UserRole
 from app.models.workflow import AgentOutput, WorkflowApproval, WorkflowCheckpoint, WorkflowEvent, WorkflowRun
 from app.services.agent_workflow import GOALS, digest, execute_workflow
+from app.services.llm_provider import ProviderError, SECRET_PATTERN, build_provider
 
 router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 class RunCreate(BaseModel):
     subscription_id: UUID
-    goal: Literal["investigate_spending", "reduce_monthly_cost", "prevent_budget_breach", "low_risk_savings"]
+    goal: Literal["investigate_spending", "reduce_monthly_cost", "prevent_budget_breach", "low_risk_savings"] | None = None
+    goal_text: str | None = Field(default=None, min_length=1, max_length=500)
+    reasoning_mode: Literal["deterministic", "llm_assisted"] = "deterministic"
     idempotency_key: str | None = Field(default=None, max_length=100)
 
 
@@ -58,6 +61,20 @@ def approval_is_valid(run: WorkflowRun, approval: WorkflowApproval | None,
                 and approval.decision == "approved")
 
 
+def classify_goal(text: str) -> str:
+    """Bounded offline interpretation; unsupported requests cannot become actions."""
+    words = text.casefold()
+    if any(term in words for term in ("budget", "breach", "limit", "overspend")):
+        return "prevent_budget_breach"
+    if any(term in words for term in ("anomaly", "unexpected", "spike", "investigat", "why")):
+        return "investigate_spending"
+    if any(term in words for term in ("low risk", "safe", "conservative")):
+        return "low_risk_savings"
+    if any(term in words for term in ("reduce", "save", "saving", "optim", "lower", "cut")):
+        return "reduce_monthly_cost"
+    raise HTTPException(422, "Goal is unsupported; choose one of the four supported goals")
+
+
 async def _run(db: AsyncSession, run_id: UUID, subscription_id: UUID) -> WorkflowRun:
     run = await db.get(WorkflowRun, run_id, with_for_update=True)
     if run is None or run.subscription_id != subscription_id:
@@ -68,19 +85,39 @@ async def _run(db: AsyncSession, run_id: UUID, subscription_id: UUID) -> Workflo
 @router.post("", status_code=201)
 async def create(data: RunCreate, db: Annotated[AsyncSession, Depends(get_db)],
                  user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
+    if data.goal_text and SECRET_PATTERN.search(data.goal_text):
+        raise HTTPException(422, "Goal text contains credential-like content")
+    goal = classify_goal(data.goal_text) if data.goal_text else data.goal
+    if goal is None:
+        raise HTTPException(422, "A goal or goal_text is required")
     key = data.idempotency_key or str(uuid4())
     existing = await db.scalar(select(WorkflowRun).where(WorkflowRun.subscription_id == data.subscription_id,
                                                        WorkflowRun.idempotency_key == key))
     if existing:
-        if existing.goal != data.goal or existing.created_by != user.id:
+        if (existing.goal != goal or existing.created_by != user.id
+                or existing.plan_json.get("requested_mode", "deterministic") != data.reasoning_mode
+                or existing.plan_json.get("goal_text", "") != (data.goal_text or "")):
             raise HTTPException(409, "Idempotency key conflict")
         return existing
-    run = WorkflowRun(subscription_id=data.subscription_id, created_by=user.id, goal=data.goal,
-                      status="queued", stage="queued", plan_version=1, plan_json={}, idempotency_key=key)
+    run = WorkflowRun(subscription_id=data.subscription_id, created_by=user.id, goal=goal,
+                      status="queued", stage="queued", plan_version=1,
+                      plan_json={"requested_mode": data.reasoning_mode, "goal_text": data.goal_text or ""},
+                      idempotency_key=key)
     db.add(run)
     await db.flush()
-    db.add(WorkflowEvent(run_id=run.id, kind="queued", detail_json={"goal": data.goal}))
+    db.add(WorkflowEvent(run_id=run.id, kind="queued", detail_json={"goal": goal, "requested_mode": data.reasoning_mode}))
     return run
+
+
+@router.get("/llm-status")
+async def llm_status(subscription_id: UUID):
+    try:
+        configured = build_provider() is not None
+    except ProviderError:
+        configured = False
+    return {"configured": configured, "available": configured,
+            "reasoning_mode": "llm_assisted" if configured else "deterministic",
+            "connectivity_verified": False}
 
 
 @router.get("")
@@ -99,7 +136,7 @@ async def detail(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession
     checkpoints = (await db.scalars(select(WorkflowCheckpoint).where(WorkflowCheckpoint.run_id == run_id))).all()
     approvals = (await db.scalars(select(WorkflowApproval).where(WorkflowApproval.run_id == run_id))).all()
     return {"run": run, "outputs": outputs, "events": events, "checkpoints": checkpoints,
-            "approvals": approvals, "source": "deterministic_offline"}
+            "approvals": approvals, "source": run.plan_json.get("reasoning", {}).get("mode", "deterministic")}
 
 
 @router.post("/{run_id}/start")
@@ -161,7 +198,7 @@ async def revise(run_id: UUID, subscription_id: UUID, data: RevisionInput,
         raise HTTPException(409, "Plan cannot be revised")
     run.goal = data.goal
     run.plan_version += 1
-    run.plan_json = {}
+    run.plan_json = {"requested_mode": run.plan_json.get("requested_mode", "deterministic"), "goal_text": ""}
     run.status = "queued"
     db.add(WorkflowEvent(run_id=run.id, kind="revised", detail_json={"version": run.plan_version}))
     return run

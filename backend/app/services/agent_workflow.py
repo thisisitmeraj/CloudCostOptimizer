@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
@@ -20,6 +20,7 @@ from app.models.workflow import AgentOutput, WorkflowCheckpoint, WorkflowEvent, 
 from app.services.attribution_service import cost_attribution
 from app.services.finops_m5 import Scenario, rank_scenarios, simulate
 from app.services.forecast_service import ForecastService
+from app.services.llm_provider import ProviderError, build_provider, validate_reasoning
 
 Goal = Literal["investigate_spending", "reduce_monthly_cost", "prevent_budget_breach", "low_risk_savings"]
 GOALS = frozenset(("investigate_spending", "reduce_monthly_cost", "prevent_budget_breach", "low_risk_savings"))
@@ -33,10 +34,6 @@ CAPABILITIES = {
 }
 
 
-class OptionalLLMProvider(Protocol):
-    async def explain(self, evidence: dict) -> str: ...
-
-
 @dataclass(frozen=True)
 class WorkflowContext:
     run_id: UUID
@@ -48,6 +45,88 @@ class WorkflowContext:
 def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(jsonable_encoder(value), sort_keys=True,
                                      separators=(",", ":")).encode()).hexdigest()
+
+
+def _advisory_facts(role: str, outputs: dict, plan: dict) -> tuple[dict, str]:
+    """Only computed, subscription-scoped aggregates cross the provider boundary."""
+    item = outputs.get(role, {})
+    ref = f"{role}:computed"
+    if role == "investigation":
+        evidence = item.get("evidence") or {}
+        facts = {"total_change": evidence.get("total_change"),
+                 "contributor_count": len(evidence.get("contributors") or []),
+                 "currency": evidence.get("currency")}
+    elif role == "forecast":
+        evidence = item.get("evidence") or {}
+        facts = {"model": evidence.get("model"), "predicted": evidence.get("predicted"),
+                 "lower": evidence.get("lower"), "upper": evidence.get("upper"),
+                 "observed_days": evidence.get("observed_days")}
+    elif role == "optimization":
+        facts = {"proposal_count": len(item.get("proposals") or []),
+                 "estimated_savings": plan["estimated_savings"],
+                 "risks": [p.get("risk") for p in item.get("proposals", [])[:5]]}
+    elif role == "risk":
+        facts = {"budget_count": item.get("budget_count"), "requires_approval": True,
+                 "cloud_mutation_allowed": False}
+    elif role == "verification":
+        facts = {"verified_actions": item.get("verified_actions"),
+                 "simulated_outcomes_are_verified_savings": False}
+    else:
+        facts = {"goal": plan["goal"], "proposal_count": len(plan["proposals"]),
+                 "approval_required": True, "cloud_mutation_allowed": False}
+    return {"reference": ref, "facts": facts}, ref
+
+
+async def _advisory_reasoning(run_id: UUID, mode: str, goal_text: str,
+                              outputs: dict, plan: dict) -> dict:
+    if mode != "llm_assisted":
+        return {"mode": "deterministic", "validation": "not_requested"}
+    try:
+        provider = build_provider()
+    except Exception:
+        provider = None
+    if provider is None:
+        return {"mode": "fallback", "validation": "provider_unavailable",
+                "limitations": "External LLM reasoning was unavailable; deterministic results remain authoritative."}
+    roles = ("investigation", "forecast", "optimization", "risk", "verification", "coordinator")
+    semaphore = asyncio.Semaphore(3)
+
+    async def reason(role: str) -> tuple[str, dict]:
+        evidence, ref = _advisory_facts(role, outputs, plan)
+        started = datetime.now(timezone.utc)
+        agent_name = f"reasoning_{role}"
+        async with AsyncSessionLocal() as db:
+            previous = await db.scalar(select(func.coalesce(func.max(AgentOutput.attempt), 0)).where(
+                AgentOutput.run_id == run_id, AgentOutput.agent == agent_name))
+        async with semaphore:
+            try:
+                result = await asyncio.wait_for(provider.reason(role, evidence,
+                    goal_text if role == "coordinator" else None), timeout=35)
+                validate_reasoning(result, {ref})
+                if role == "coordinator" and result.suggested_goal not in (None, plan["goal"]):
+                    raise ProviderError("goal mismatch")
+                payload = result.model_dump(mode="json")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await _persist(run_id, agent_name, previous + 1, "failed", None,
+                               "provider_result_rejected", started)
+                return role, {"status": "fallback", "validation": "provider_result_rejected"}
+            await _persist(run_id, agent_name, previous + 1, "completed", payload, None, started)
+            return role, {"status": "validated", **payload}
+
+    details = dict(await asyncio.gather(*(reason(role) for role in roles)))
+    validated = [value for value in details.values() if value["status"] == "validated"]
+    coordinator = details["coordinator"]
+    return {"mode": "llm_assisted" if validated else "fallback",
+            "validation": "partial" if len(validated) < len(roles) else "validated",
+            "summary": coordinator.get("summary") if coordinator["status"] == "validated" else None,
+            "evidence_refs": coordinator.get("evidence_refs", []),
+            "limitations": coordinator.get("confidence_limitation") if coordinator["status"] == "validated" else "Provider reasoning was rejected or unavailable for some roles.",
+            "token_usage": {"input_tokens": sum(v["usage"]["input_tokens"] for v in validated if v.get("usage")),
+                            "output_tokens": sum(v["usage"]["output_tokens"] for v in validated if v.get("usage"))} if any(v.get("usage") for v in validated) else None,
+            "latency_ms": coordinator.get("latency_ms"),
+            "roles": details}
 
 
 async def _specialist(name: str, context: WorkflowContext) -> dict:
@@ -120,6 +199,8 @@ async def execute_workflow(run_id: UUID) -> None:
             return
         run.status = "running"
         context = WorkflowContext(run.id, run.subscription_id, run.goal, run.plan_version)
+        requested_mode = run.plan_json.get("requested_mode", "deterministic")
+        goal_text = run.plan_json.get("goal_text", "")
         db.add(WorkflowEvent(run_id=run.id, kind="started", detail_json={"version": run.plan_version}))
     semaphore = asyncio.Semaphore(3)
     names = ("investigation", "forecast", "optimization")
@@ -130,10 +211,12 @@ async def execute_workflow(run_id: UUID) -> None:
         outputs = dict(zip(names, first)) | {"risk": risk, "verification": verification}
         proposals = outputs["optimization"].get("proposals", [])
         plan = {"goal": context.goal, "version": context.plan_version,
+                "requested_mode": requested_mode, "goal_text": goal_text,
                 "source": "deterministic_offline", "agents": outputs,
                 "proposals": proposals, "estimated_savings": str(sum(
                     (Decimal(str(item["expected"])) for item in proposals), Decimal(0))),
                 "approval_required": True, "cloud_mutation_allowed": False}
+        plan["reasoning"] = await _advisory_reasoning(run_id, requested_mode, goal_text, outputs, plan)
         async with AsyncSessionLocal.begin() as db:
             run = await db.get(WorkflowRun, run_id, with_for_update=True)
             if run.status != "running":

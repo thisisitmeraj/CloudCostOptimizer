@@ -10,11 +10,13 @@ type Evidence = { source?: string; detail?: string; value?: string | number };
 type AgentOutput = { agent?: string; status?: string; summary?: string; evidence?: Evidence[]; output_json?: { summary?: string; evidence?: Evidence[] } };
 type Event = { agent?: string; event?: string; kind?: string; status?: string; created_at?: string; timestamp?: string; detail?: string; detail_json?: { summary?: string } };
 type Goal = 'investigate_spending' | 'reduce_monthly_cost' | 'prevent_budget_breach' | 'low_risk_savings';
+type Reasoning = { mode?: 'deterministic' | 'llm_assisted' | 'fallback'; summary?: string; evidence_refs?: string[]; limitations?: string | string[]; token_usage?: { input_tokens: number; output_tokens: number } | null; latency_ms?: number; validation?: string };
+type ProviderStatus = { configured?: boolean; available?: boolean; reasoning_mode?: string };
 type PlanItem = { action?: string; resource_id?: string; expected?: number; risk?: string; explanation?: string };
 type Approval = { id: string; decision?: string; plan_version?: number; consumed_at?: string | null };
 type Workflow = {
   id: string; goal: string; status: string; plan_version?: number; source?: string;
-  plan?: PlanItem[]; plan_json?: { proposals?: PlanItem[] } | PlanItem[];
+  plan?: PlanItem[]; plan_json?: { proposals?: PlanItem[]; reasoning?: Reasoning } | PlanItem[];
   outputs?: AgentOutput[]; events?: Event[]; audit?: Event[]; approvals?: Approval[];
   checkpoints?: Array<{ stage?: string; status?: string; created_at?: string }>;
   error?: string | null; created_at?: string; updated_at?: string;
@@ -33,6 +35,9 @@ export default function AgentControlPage() {
   const subscriptions = useOutletContext<Subscription[]>();
   const [subscriptionId, setSubscriptionId] = useState('');
   const [goal, setGoal] = useState<Goal>(goals[0].value);
+  const [goalText, setGoalText] = useState('');
+  const [reasoningMode, setReasoningMode] = useState<'deterministic' | 'llm_assisted'>('deterministic');
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
   const [runs, setRuns] = useState<Workflow[]>([]);
   const [run, setRun] = useState<Workflow | null>(null);
   const [revision, setRevision] = useState<Goal>(goals[0].value);
@@ -40,6 +45,7 @@ export default function AgentControlPage() {
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'approve' | 'reject' | 'execute' | null>(null);
   const busyRef = useRef(false);
+  useEffect(() => { if (subscriptionId) client.get<ProviderStatus>('/workflows/llm-status', { params: { subscription_id: subscriptionId } }).then(({ data }) => setProviderStatus(data)).catch(() => setProviderStatus({ available: false })); }, [subscriptionId]);
   useEffect(() => {
     if (!subscriptionId && subscriptions.length) {
       const saved = localStorage.getItem('cco.subscription');
@@ -78,12 +84,13 @@ export default function AgentControlPage() {
   };
 
   const submit = async () => {
-    if (!subscriptionId || !goal || busyRef.current) return;
+    if (!subscriptionId || (goalText.trim().length === 0 && !goal) || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError('');
     try {
-      const { data } = await client.post<Workflow>('/workflows', { subscription_id: subscriptionId, goal });
+      const { data } = await client.post<Workflow>('/workflows', { subscription_id: subscriptionId,
+        goal, goal_text: goalText.trim() || undefined, reasoning_mode: reasoningMode });
       setRun(data);
       await client.post(`/workflows/${data.id}/start`, null, { params: { subscription_id: subscriptionId } });
       await refresh(data.id);
@@ -159,18 +166,25 @@ export default function AgentControlPage() {
   const canDecide = run?.status === 'awaiting_approval' && canEdit;
   const timeline = run?.events || run?.audit || [];
   const plan = run?.plan || (Array.isArray(run?.plan_json) ? run.plan_json : run?.plan_json?.proposals) || [];
+  const reasoning = run?.plan_json && !Array.isArray(run.plan_json) ? run.plan_json.reasoning : undefined;
   const canExecute = run?.status === 'approved' && run.approvals?.some((item) => item.decision === 'approved' && !item.consumed_at) && canEdit;
 
   return <Box sx={{ maxWidth: 1480, mx: 'auto', pb: 4 }}>
     <Typography variant="overline" color="secondary.main" fontWeight={700}>AI COMMAND CENTER</Typography>
     <Typography variant="h4" component="h1" fontWeight={750} gutterBottom>Agent Control</Typography>
     <Typography color="text.secondary" mb={2}>Investigate expenditure, inspect evidence, and review an optional local simulation.</Typography>
-    <Alert severity="info" sx={{ mb: 3 }}>Deterministic offline analysis. No LLM or Azure remediation runs here. Simulated outcomes are not verified savings.</Alert>
+    <Alert severity="info" sx={{ mb: 3 }}>Financial calculations remain deterministic. LLM advice is optional and validated. Approved execution is a local simulation, never Azure remediation.</Alert>
     <Card sx={{ mb: 3 }}><CardContent><Typography variant="h6" mb={2}>Start an investigation</Typography><Stack direction={{ xs: 'column', md: 'row' }} gap={2} flexWrap="wrap" alignItems={{ md: 'center' }}>
       <SubscriptionSelect value={subscriptionId} disabled={busy} onChange={(id) => { setSubscriptionId(id); setRuns([]); setRun(null); setError(''); }} />
       <TextField select size="small" label="Goal" value={goal} onChange={(event) => setGoal(event.target.value as Goal)} sx={{ minWidth: 300 }}>
         {goals.map((item) => <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>)}
       </TextField>
+      <TextField size="small" label="Describe your financial goal" value={goalText} onChange={(event) => setGoalText(event.target.value)} inputProps={{ maxLength: 500 }} helperText="Optional; leave blank to use the selected goal" sx={{ minWidth: { xs: 240, md: 360 }, flexGrow: 1 }} />
+      <TextField select size="small" label="Reasoning mode" value={reasoningMode} onChange={(event) => setReasoningMode(event.target.value as 'deterministic' | 'llm_assisted')} sx={{ minWidth: 190 }}>
+        <MenuItem value="deterministic">Deterministic offline</MenuItem>
+        <MenuItem value="llm_assisted" disabled={!providerStatus?.available}>LLM assisted</MenuItem>
+      </TextField>
+      <Chip size="small" variant="outlined" label={providerStatus?.available ? 'LLM configured · connectivity unverified' : 'LLM provider unavailable'} />
       <Button variant="contained" onClick={submit} disabled={!subscriptionId || busy || !canEdit}>Run analysis</Button>
       <Button onClick={() => refresh()} disabled={!subscriptionId || busy}>Refresh</Button>
     </Stack></CardContent></Card>
@@ -186,7 +200,14 @@ export default function AgentControlPage() {
       {run && <>
         <Card><CardContent>
           <Typography variant="h6">{goals.find((item) => item.value === run.goal)?.label || run.goal}</Typography>
-          <Stack direction="row" gap={1} flexWrap="wrap" my={1}><Chip size="small" color={run.status === 'failed' ? 'error' : run.status === 'awaiting_approval' ? 'warning' : 'info'} label={run.status.replace(/_/g, ' ')} /><Chip size="small" variant="outlined" label={`Plan v${run.plan_version ?? 'pending'}`} /><Chip size="small" variant="outlined" label="Deterministic offline" /></Stack>
+          <Stack direction="row" gap={1} flexWrap="wrap" my={1}><Chip size="small" color={run.status === 'failed' ? 'error' : run.status === 'awaiting_approval' ? 'warning' : 'info'} label={run.status.replace(/_/g, ' ')} /><Chip size="small" variant="outlined" label={`Plan v${run.plan_version ?? 'pending'}`} /><Chip size="small" variant="outlined" label={reasoning?.mode === 'llm_assisted' ? 'LLM assisted advice' : reasoning?.mode === 'fallback' ? 'Offline fallback' : 'Deterministic offline'} /></Stack>
+          {reasoning && <Box sx={{ my: 2 }}><Chip size="small" color={reasoning.mode === 'llm_assisted' ? 'secondary' : 'default'} label={reasoning.mode === 'llm_assisted' ? reasoning.validation === 'partial' ? 'Partial LLM advice' : 'Validated LLM advice' : reasoning.mode === 'fallback' ? 'Deterministic fallback' : 'Deterministic reasoning'} />
+            {reasoning.summary && <Typography variant="body2" mt={1}>{reasoning.summary}</Typography>}
+            {!!reasoning.evidence_refs?.length && <Typography variant="body2" color="text.secondary">Evidence: {reasoning.evidence_refs.join(', ')}</Typography>}
+            {reasoning.limitations && <Typography variant="body2" color="text.secondary">Limits: {Array.isArray(reasoning.limitations) ? reasoning.limitations.join('; ') : reasoning.limitations}</Typography>}
+            {reasoning.validation && <Typography variant="caption" display="block">Validation: {reasoning.validation}</Typography>}
+            {(reasoning.token_usage != null || reasoning.latency_ms != null) && <Typography variant="caption" display="block">{reasoning.token_usage ? `${reasoning.token_usage.input_tokens} input / ${reasoning.token_usage.output_tokens} output tokens reported` : 'Token usage unavailable'} · {reasoning.latency_ms != null ? `${reasoning.latency_ms} ms coordinator response` : 'Latency unavailable'}</Typography>}
+          </Box>}
           {run.error && <Alert severity="warning" sx={{ mt: 1 }}>{run.error}</Alert>}
           {run.status === 'interrupted' && <Typography variant="body2">This workflow was interrupted. Refresh to inspect recovery status.</Typography>}
           {['queued', 'interrupted', 'failed'].includes(run.status) && <Button onClick={start} disabled={busy}>Run or recover</Button>}

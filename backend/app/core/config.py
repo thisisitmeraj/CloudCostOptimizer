@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     # JWT
     SECRET_KEY: str = Field(min_length=32)
     ENABLE_AZURE_SYNC: bool = False
+    LLM_ENABLED: bool = False
+    LLM_BASE_URL: str = "https://api.openai.com/v1"
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = ""
+    LLM_MAX_TOKENS: int = Field(default=400, ge=64, le=2048)
+    LLM_TIMEOUT_SECONDS: float = Field(default=10, ge=1, le=30)
+    LLM_MAX_RETRIES: int = Field(default=1, ge=0, le=2)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7

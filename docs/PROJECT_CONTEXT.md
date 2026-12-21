@@ -28,3 +28,7 @@ Alembic manages the database schema. New installations run `alembic upgrade head
 ## M7A frontend map
 
 The React shell in `frontend/src/components/Layout.tsx` owns navigation, the active subscription, source badge and connection indicator. `AppearanceContext.tsx` persists the light/dark preference. Pages use `SubscriptionSelect.tsx` and the shared API client; changing subscriptions remounts the active route so old results do not remain visible. Routes are Overview (`/`), Cost Explorer (`/costs`), Resources & waste (`/waste`), Intelligence (`/intelligence`), Optimization (`/recommendations`), Forecasting (`/forecast`), Agent Control (`/agents`), Budgets & alerts (`/alerts`), Reports (`/reports`) and Settings (`/settings`). [The design system](M7A_DESIGN_SYSTEM.md) records behavior and remaining runtime checks.
+
+## M7B advisory reasoning boundary
+
+The existing `backend/app/services/agent_workflow.py` remains the durable six-role engine. `llm_provider.py` is an optional, disabled-by-default adapter used only for evidence-linked advice. `schemas/llm.py` validates its structured result. The workflow API accepts fixed goals or bounded natural-language goals, and the Agent Control Center displays the persisted reasoning mode and limits. All savings, forecasts, actions, approvals and simulation outcomes continue to come from deterministic services and PostgreSQL records. [M7B contracts](M7B_LLM_INTEGRATION.md) describe configuration and security boundaries.

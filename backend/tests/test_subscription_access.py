@@ -42,7 +42,7 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
             "/recommendations", "/forecast/monthly", "/forecast/evaluation", "/alerts",
             "/intelligence/anomalies", "/intelligence/attribution",
             "/finops/resources", "/finops/waste-evidence", "/finops/budget-outlook", "/finops/actions",
-            "/workflows",
+            "/workflows", "/workflows/llm-status",
             "/budgets", "/reports",
         )
         for path in paths:
@@ -65,6 +65,7 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
             ("POST", "/finops/actions", {"subscription_id": str(identifier), "resource_id": str(uuid4()),
                                          "scenario": "schedule", "projected_savings": 10, "currency": "USD"}),
             ("POST", "/workflows", {"subscription_id": str(identifier), "goal": "reduce_monthly_cost"}),
+            ("POST", "/workflows", {"subscription_id": str(identifier), "goal_text": "Reduce monthly spend", "reasoning_mode": "llm_assisted"}),
             ("POST", f"/workflows/{uuid4()}/approve?subscription_id={identifier}", {"plan_version": 1}),
             ("POST", f"/workflows/{uuid4()}/execute?subscription_id={identifier}", {"approval_id": str(uuid4())}),
             ("POST", f"/subscriptions/{identifier}/sync", None),
