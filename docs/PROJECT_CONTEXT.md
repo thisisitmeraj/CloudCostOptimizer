@@ -15,7 +15,7 @@ The local API provides `/api/v1/health` for liveness, `/api/v1/health/ready` for
 
 `/api/v1/finops` exposes evidence levels, budget outlook, read-only cost scenarios, conflict-aware rankings and local optimization action records. [M5 contracts](M5_FINOPS.md) describe their assumptions and verification requirements. No API endpoint remediates a cloud resource.
 
-`/api/v1/workflows` provides [M6 deterministic offline workflows](M6_AGENTIC.md) and approval-bound local simulations. The React Agent Control Center displays the persisted plan, agent outputs, checkpoints and audit events. It does not issue Azure mutations or invoke an LLM.
+`/api/v1/workflows` provides [M6 deterministic offline workflows](M6_AGENTIC.md) and approval-bound local simulations. The React Agent Control Center displays the persisted plan, agent outputs, checkpoints and audit events. It does not issue Azure mutations. Optional LLM advice is disabled by default and has not been verified with a real provider.
 
 Alembic manages the database schema. New installations run `alembic upgrade head` before the API starts. Existing installations run `python -m scripts.stamp_existing_schema` once after validating the baseline schema. Changes to an existing table need a versioned migration and an upgrade test. The repository includes deployment design material for a scheduler, workers and Azure services. Compose currently defines four services and runs background API tasks in the API process.
 
@@ -40,3 +40,7 @@ The existing `backend/app/services/agent_workflow.py` remains the durable six-ro
 ## M7E deployment layout
 
 Local deployment remains Docker Compose with local PostgreSQL and Redis. The Azure template in `kubernetes/` runs the API and SPA against managed PostgreSQL and Redis declared in `terraform/`; Kubernetes Secret values must be provisioned outside Git. `pipelines/azure-pipelines.yml` validates the application and infrastructure, with cloud deployment disabled by default and a separate human approval gate. [M7E deployment record](M7E_DEPLOYMENT.md) lists prerequisites, migration order, rollback and unverified cloud behavior.
+
+## M7F documentation map
+
+The [README](../README.md) is the entry point for local setup, the synthetic demo, screenshots and measured offline evidence. [Architecture diagrams](architecture.md) distinguish implemented local services from unverified Azure templates and optional LLM advice. [Portfolio notes](PORTFOLIO.md) provide interview explanations and a five-minute demo path. [HANDOFF.md](../HANDOFF.md) remains the authoritative verification checkpoint; M7F changes documentation only.
