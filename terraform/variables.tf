@@ -25,6 +25,15 @@ variable "db_subnet_prefix" {
   default = ["10.0.2.0/24"]
 }
 
+variable "private_endpoint_subnet_prefix" {
+  type    = list(string)
+  default = ["10.0.3.0/24"]
+}
+
+variable "redis_name" {
+  type = string
+}
+
 variable "aks_node_count" {
   type    = number
   default = 3

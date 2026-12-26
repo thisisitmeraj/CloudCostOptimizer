@@ -31,3 +31,11 @@ output "application_insights_connection_string" {
 output "key_vault_uri" {
   value = azurerm_key_vault.main.vault_uri
 }
+
+output "redis_hostname" {
+  value = azurerm_redis_cache.main.hostname
+}
+
+output "backend_workload_identity_client_id" {
+  value = azurerm_user_assigned_identity.backend.client_id
+}

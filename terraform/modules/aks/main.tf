@@ -1,9 +1,11 @@
 resource "azurerm_kubernetes_cluster" "main" {
-  name                = "aks-costoptimizer"
-  location            = var.location
-  resource_group_name = var.resource_group_name
-  dns_prefix          = "costoptimizer"
-  tags                = var.tags
+  name                      = "aks-costoptimizer"
+  location                  = var.location
+  resource_group_name       = var.resource_group_name
+  dns_prefix                = "costoptimizer"
+  tags                      = var.tags
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
 
   default_node_pool {
     name           = "default"

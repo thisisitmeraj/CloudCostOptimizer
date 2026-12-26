@@ -13,19 +13,19 @@ resource "azurerm_private_dns_zone_virtual_network_link" "postgresql" {
 }
 
 resource "azurerm_postgresql_flexible_server" "main" {
-  name                   = "psql-costoptimizer"
-  resource_group_name    = var.resource_group_name
-  location               = var.location
-  version                = "15"
-  delegated_subnet_id    = var.subnet_id
-  private_dns_zone_id    = azurerm_private_dns_zone.postgresql.id
-  administrator_login    = "costadmin"
-  administrator_password = var.admin_password
-  storage_mb             = 32768
-  sku_name               = "GP_Standard_D2s_v3"
-  backup_retention_days  = 30
+  name                         = "psql-costoptimizer"
+  resource_group_name          = var.resource_group_name
+  location                     = var.location
+  version                      = "15"
+  delegated_subnet_id          = var.subnet_id
+  private_dns_zone_id          = azurerm_private_dns_zone.postgresql.id
+  administrator_login          = "costadmin"
+  administrator_password       = var.admin_password
+  storage_mb                   = 32768
+  sku_name                     = "GP_Standard_D2s_v3"
+  backup_retention_days        = 30
   geo_redundant_backup_enabled = true
-  tags                   = var.tags
+  tags                         = var.tags
 
   depends_on = [azurerm_private_dns_zone_virtual_network_link.postgresql]
 }

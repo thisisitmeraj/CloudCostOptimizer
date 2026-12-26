@@ -36,3 +36,7 @@ The existing `backend/app/services/agent_workflow.py` remains the durable six-ro
 ## M7C test layout
 
 `docker-compose.e2e.yml` and `scripts/e2e/run.ps1` run a separate `cco_m7c` project with disposable synthetic users, subscriptions and costs. `backend/scripts/seed_e2e_data.py` refuses any database other than `costoptimizer_e2e`. `frontend/e2e` contains one-worker Playwright tests for auth, subscription isolation and stale responses, financial pages, workflows, navigation and basic accessibility. [M7C evidence](M7C_E2E_TESTING.md) records reproduction commands, actual results and remaining coverage limits. This test stack does not alter the preserved application database.
+
+## M7E deployment layout
+
+Local deployment remains Docker Compose with local PostgreSQL and Redis. The Azure template in `kubernetes/` runs the API and SPA against managed PostgreSQL and Redis declared in `terraform/`; Kubernetes Secret values must be provisioned outside Git. `pipelines/azure-pipelines.yml` validates the application and infrastructure, with cloud deployment disabled by default and a separate human approval gate. [M7E deployment record](M7E_DEPLOYMENT.md) lists prerequisites, migration order, rollback and unverified cloud behavior.
