@@ -6,13 +6,14 @@ from check_local_demo import ROOT, request
 
 
 def main():
-    password = os.getenv("DEMO_PASSWORD")
+    password = os.getenv("SMOKE_PASSWORD") or os.getenv("DEMO_PASSWORD")
     if not password:
         password = next(line.partition("=")[2].strip().strip("\"'") for line in
             (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines()
             if line.startswith("DEMO_PASSWORD="))
-    token = request("/auth/login", body={"email": "demo@example.com", "password": password})["access_token"]
-    sub = next(item for item in request("/subscriptions", token=token) if item["data_source"] == "demo")
+    token = request("/auth/login", body={"email": os.getenv("SMOKE_EMAIL", "demo@example.com"), "password": password})["access_token"]
+    sub = next(item for item in request("/subscriptions", token=token)
+               if item["data_source"] == os.getenv("SMOKE_SOURCE", "demo"))
     scope = "?subscription_id=" + sub["id"]
     status = request("/workflows/llm-status" + scope, token=token)
     assert status["configured"] is False and status["connectivity_verified"] is False

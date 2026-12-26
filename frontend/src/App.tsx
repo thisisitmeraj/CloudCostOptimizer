@@ -1,18 +1,20 @@
+import { lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { CircularProgress, Box } from '@mui/material';
 import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import WastePage from './pages/WastePage';
-import RecommendationsPage from './pages/RecommendationsPage';
-import ForecastPage from './pages/ForecastPage';
-import AlertsPage from './pages/AlertsPage';
-import ReportsPage from './pages/ReportsPage';
-import IntelligencePage from './pages/IntelligencePage';
-import AgentControlPage from './pages/AgentControlPage';
-import CostExplorerPage from './pages/CostExplorerPage';
-import SettingsPage from './pages/SettingsPage';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const WastePage = lazy(() => import('./pages/WastePage'));
+const RecommendationsPage = lazy(() => import('./pages/RecommendationsPage'));
+const ForecastPage = lazy(() => import('./pages/ForecastPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const IntelligencePage = lazy(() => import('./pages/IntelligencePage'));
+const AgentControlPage = lazy(() => import('./pages/AgentControlPage'));
+const CostExplorerPage = lazy(() => import('./pages/CostExplorerPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();

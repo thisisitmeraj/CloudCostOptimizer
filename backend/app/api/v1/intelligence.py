@@ -17,14 +17,14 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("/attribution")
-async def attribution(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def attribution(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     return await cost_attribution(db, subscription_id)
 
 
 @router.get("/anomalies")
 async def anomalies(
     subscription_id: UUID,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     days: int = Query(default=90, ge=30, le=365),
 ):
     sub = await db.get(AzureSubscription, subscription_id)

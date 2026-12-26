@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-API = "http://127.0.0.1:3000/api/v1"
+API = os.getenv("SMOKE_API_URL", "http://127.0.0.1:3000/api/v1")
 
 
 def request(path, *, token=None, body=None, expected=200, raw=False):

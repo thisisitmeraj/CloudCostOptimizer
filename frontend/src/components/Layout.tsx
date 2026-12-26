@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Alert, AppBar, Avatar, Box, Breadcrumbs, Chip, Divider, Drawer, IconButton, Link,
+  Alert, AppBar, Avatar, Box, Breadcrumbs, Chip, Divider, Drawer, IconButton, LinearProgress, Link,
   List, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Select,
   Stack, Toolbar, Tooltip, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
@@ -49,6 +49,7 @@ export default function Layout() {
   const [connection, setConnection] = useState<'checking' | 'ready' | 'error'>('checking');
   const [sourceError, setSourceError] = useState(false);
   const { user, logout } = useAuth();
+  const [logoutError, setLogoutError] = useState(false);
   const { mode, toggle } = useAppearance();
   const theme = useTheme();
   const mobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -144,7 +145,16 @@ export default function Layout() {
           <IconButton aria-label="Account menu" onClick={(event) => setAnchorEl(event.currentTarget)}><Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{user?.full_name?.charAt(0) || 'U'}</Avatar></IconButton>
           <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
             <MenuItem disabled>{user?.email}</MenuItem><MenuItem disabled>Role: {user?.role}</MenuItem><Divider />
-            <MenuItem onClick={() => { setAnchorEl(null); logout(); navigate('/login'); }}><LogoutRounded fontSize="small" sx={{ mr: 1 }} />Sign out</MenuItem>
+            <MenuItem onClick={async () => {
+              setAnchorEl(null);
+              setLogoutError(false);
+              try {
+                await logout();
+                navigate('/login');
+              } catch {
+                setLogoutError(true);
+              }
+            }}><LogoutRounded fontSize="small" sx={{ mr: 1 }} />Sign out</MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>
@@ -156,9 +166,12 @@ export default function Layout() {
           </Select>
           <Chip size="small" label={connection === 'ready' ? 'Connected' : 'Connection unavailable'} color={connection === 'ready' ? 'success' : 'error'} variant="outlined" />
         </Stack>
+        {logoutError && <Alert severity="error" sx={{ mb: 2 }}>Could not confirm sign out. Please try again.</Alert>}
         {sourceError && <Alert severity="warning" sx={{ mb: 2 }}>Subscriptions could not be loaded. Refresh to retry.</Alert>}
         {active && <Alert severity="info" sx={{ mb: 2 }} icon={false}>{active.data_source === 'demo' ? 'SIMULATED DEMO DATA' : 'STORED AZURE DATA'} · {active.display_name}{active.data_source === 'azure' ? ' · Live access is not verified' : ''}</Alert>}
-        <Outlet key={selectedId} context={subscriptions} />
+        <Suspense fallback={<LinearProgress aria-label="Loading page" />}>
+          <Outlet key={selectedId} context={subscriptions} />
+        </Suspense>
       </Box>
     </Box>
   </Box>;

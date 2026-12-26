@@ -1,4 +1,5 @@
 """Authorize subscription-scoped API requests before endpoint service calls."""
+from json import JSONDecodeError
 from typing import Annotated
 from uuid import UUID
 
@@ -18,39 +19,49 @@ from app.models.user import User, UserRole
 
 async def require_subscription_access(
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     if user.role == UserRole.ADMIN:
         return
 
     params = request.path_params
-    subscription_id = request.query_params.get("subscription_id") or params.get("subscription_id")
-    if not subscription_id and request.method == "POST":
-        raw_body = await request.body()
-        if raw_body:
+    scopes = list(request.query_params.getlist("subscription_id"))
+    if "subscription_id" in params:
+        scopes.append(params["subscription_id"])
+    if request.method == "POST" and await request.body():
+        try:
             body = await request.json()
-            subscription_id = body.get("subscription_id")
+        except (JSONDecodeError, UnicodeDecodeError):
+            raise HTTPException(status_code=422, detail="Invalid request body") from None
+        if isinstance(body, dict) and "subscription_id" in body:
+            scopes.append(body["subscription_id"])
 
-    if not subscription_id:
-        record_id = params.get("rec_id") or params.get("alert_id") or params.get("report_id")
-        if record_id:
-            model = Recommendation if "rec_id" in params else Alert if "alert_id" in params else Report
-            record = await db.get(model, UUID(record_id))
-            if record is None:
-                raise HTTPException(status_code=404, detail="Record not found")
-            if model is Recommendation:
-                resource = await db.get(ResourceInventory, record.resource_id)
-                subscription_id = resource.subscription_id if resource else None
-            else:
-                subscription_id = record.subscription_id
+    for parameter, model in (("rec_id", Recommendation), ("alert_id", Alert), ("report_id", Report)):
+        if parameter not in params:
+            continue
+        try:
+            record_id = UUID(str(params[parameter]))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid record ID") from None
+        record = await db.get(model, record_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Record not found")
+        if model is Recommendation:
+            record = await db.get(ResourceInventory, record.resource_id)
+        if record is None or record.subscription_id is None:
+            raise HTTPException(status_code=403, detail="Subscription access denied")
+        scopes.append(record.subscription_id)
 
-    if not subscription_id:
+    if not scopes:
         raise HTTPException(status_code=400, detail="subscription_id is required")
     try:
-        identifier = UUID(str(subscription_id))
+        identifiers = {UUID(str(scope)) for scope in scopes}
     except ValueError:
-        raise HTTPException(status_code=422, detail="Invalid subscription_id")
+        raise HTTPException(status_code=422, detail="Invalid subscription_id") from None
+    if len(identifiers) != 1:
+        raise HTTPException(status_code=403, detail="Conflicting subscription scopes")
+    identifier = identifiers.pop()
     owner = await db.scalar(select(AzureSubscription.created_by).where(
         AzureSubscription.id == identifier, AzureSubscription.is_active.is_(True)
     ))

@@ -1,0 +1,109 @@
+{
+  "recorded_at_utc": "2026-12-25T07:13:14.064795+00:00",
+  "base_url": "http://127.0.0.1:3100",
+  "synthetic_only": true,
+  "workload": {
+    "iterations": 20,
+    "concurrency": 2,
+    "dashboard_endpoints": 8
+  },
+  "tenant_isolation_status": 403,
+  "results": {
+    "auth_login": {
+      "samples": 10,
+      "requests": 10,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 3.34,
+      "p50_ms": 569.37,
+      "p95_ms": 1211.26,
+      "p99_ms": 1211.26
+    },
+    "dashboard": {
+      "samples": 10,
+      "requests": 80,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 19.99,
+      "p50_ms": 2343.65,
+      "p95_ms": 3999.97,
+      "p99_ms": 3999.97
+    },
+    "cost_summary": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 78.9,
+      "p50_ms": 24.48,
+      "p95_ms": 27.5,
+      "p99_ms": 27.93
+    },
+    "cost_records": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 82.06,
+      "p50_ms": 22.41,
+      "p95_ms": 29.93,
+      "p99_ms": 30.95
+    },
+    "cost_trend": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 65.07,
+      "p50_ms": 26.7,
+      "p95_ms": 41.98,
+      "p99_ms": 50.27
+    },
+    "forecast_evaluation": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 5.06,
+      "p50_ms": 382.23,
+      "p95_ms": 524.74,
+      "p99_ms": 527.98
+    },
+    "recommendations": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 78.3,
+      "p50_ms": 24.73,
+      "p95_ms": 29.83,
+      "p99_ms": 30.27
+    },
+    "waste_evidence": {
+      "samples": 20,
+      "requests": 20,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 2.95,
+      "p50_ms": 684.26,
+      "p95_ms": 764.24,
+      "p99_ms": 766.0
+    },
+    "workflow_create_start": {
+      "samples": 6,
+      "requests": 6,
+      "errors": 0,
+      "error_rate": 0.0,
+      "throughput_rps": 2.29,
+      "p50_ms": 73.71,
+      "p95_ms": 1021.69,
+      "p99_ms": 1021.69
+    }
+  },
+  "overall": {
+    "requests": 216,
+    "errors": 0,
+    "error_rate": 0.0,
+    "throughput_rps": 10.09
+  }
+}

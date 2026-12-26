@@ -25,7 +25,7 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 @router.get("/summary", response_model=CostSummary)
 async def get_cost_summary(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
 ):
@@ -34,7 +34,7 @@ async def get_cost_summary(
 
 @router.get("/by-service", response_model=list[ServiceCost])
 async def get_costs_by_service(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     start_date: date | None = None,
@@ -45,7 +45,7 @@ async def get_costs_by_service(
 
 @router.get("/by-resource-group", response_model=list[ResourceGroupCost])
 async def get_costs_by_resource_group(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     start_date: date | None = None,
@@ -56,7 +56,7 @@ async def get_costs_by_resource_group(
 
 @router.get("/daily-trend", response_model=list[DailyCostTrend])
 async def get_daily_trend(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     start_date: date | None = None,
@@ -67,7 +67,7 @@ async def get_daily_trend(
 
 @router.get("/top-resources", response_model=list[TopResource])
 async def get_top_resources(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     limit: int = Query(default=10, ge=1, le=50),
@@ -79,7 +79,7 @@ async def get_top_resources(
 
 @router.get("/records", response_model=PaginatedResponse[CostRecordResponse])
 async def get_cost_records(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     start_date: date | None = None,

@@ -1,9 +1,16 @@
 import asyncio
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from app.services.agent_workflow import CAPABILITIES, WorkflowContext, _run_one, digest
+from sqlalchemy import func, select
+
+from app.core.database import AsyncSessionLocal, engine
+from app.models.subscription import AzureSubscription
+from app.models.user import User, UserRole
+from app.models.workflow import WorkflowEvent, WorkflowRun
+from app.services.agent_workflow import CAPABILITIES, WorkflowContext, _run_one, digest, execute_workflow
 
 
 class _Session:
@@ -63,3 +70,33 @@ class WorkflowEngineTests(unittest.IsolatedAsyncioTestCase):
                                    for name in ("investigation", "forecast", "optimization")))
         self.assertEqual(len(intervals), 3)
         self.assertLess(max(start for start, _ in intervals), min(end for _, end in intervals))
+
+
+@unittest.skipUnless(os.getenv("M3A_TEST_DATABASE") == "1", "requires disposable test database")
+class WorkflowRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_running_workflow_retries_only_after_worker_lock_is_released(self):
+        await engine.dispose(close=False)
+        self.addAsyncCleanup(engine.dispose)
+        run_id = uuid4()
+        async with AsyncSessionLocal.begin() as db:
+            user = User(id=uuid4(), email=f"recovery-{uuid4()}@example.com", full_name="Recovery",
+                        role=UserRole.CLOUD_ENGINEER)
+            db.add(user)
+            await db.flush()
+            sub = AzureSubscription(subscription_id=str(uuid4()), tenant_id=str(uuid4()),
+                                    display_name="Recovery", created_by=user.id)
+            db.add(sub)
+            await db.flush()
+            db.add(WorkflowRun(id=run_id, subscription_id=sub.id, created_by=user.id,
+                               status="running", goal="investigate_spending", idempotency_key=str(uuid4())))
+        async with AsyncSessionLocal.begin() as guard:
+            await guard.execute(select(func.pg_advisory_xact_lock(
+                func.hashtextextended(f"cco:workflow:{run_id}", 0)
+            )))
+            self.assertFalse(await execute_workflow(run_id))
+        with patch("app.services.agent_workflow._run_one", AsyncMock(return_value={})):
+            self.assertTrue(await execute_workflow(run_id))
+        async with AsyncSessionLocal() as db:
+            self.assertEqual((await db.get(WorkflowRun, run_id)).status, "completed_no_action")
+            events = (await db.scalars(select(WorkflowEvent.kind).where(WorkflowEvent.run_id == run_id))).all()
+            self.assertEqual(events, ["recovered", "started", "completed_no_action"])

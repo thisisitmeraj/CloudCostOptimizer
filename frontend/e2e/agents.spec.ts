@@ -45,3 +45,28 @@ test('rejecting a workflow records a terminal decision', async ({ page, login })
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('rejected', { exact: true }).first()).toBeVisible();
 });
+
+test('mock advisory response is labelled and cannot expose execution controls', async ({ page, login }) => {
+  await login(page);
+  await page.route('**/workflows/llm-status?*', async (route) => {
+    await route.fulfill({ json: { configured: true, available: true, connectivity_verified: false } });
+  });
+  await page.route(/\/workflows\/[0-9a-f-]+\?/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const detail = await response.json();
+    if (detail.run?.plan_json?.reasoning) {
+      detail.run.plan_json.reasoning = {
+        mode: 'llm_assisted', summary: 'Mock advisory response', evidence_refs: [],
+        limitations: 'Browser fixture only', validation: 'partial',
+      };
+    }
+    await route.fulfill({ response, json: detail });
+  });
+  await page.goto('/agents');
+  await page.getByRole('textbox', { name: 'Describe your financial goal' }).fill('Investigate unusual spending');
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await expect(page.getByText('Mock advisory response')).toBeVisible();
+  await expect(page.getByText('Partial LLM advice')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run approved simulation' })).toHaveCount(0);
+});

@@ -10,7 +10,10 @@ services:
   backend:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD_URLENCODED:-${POSTGRES_PASSWORD}}@postgres:5432/costoptimizer_e2e
+      SECRET_KEY: ${E2E_SECRET_KEY:-}
+      DEMO_PASSWORD: ""
       LLM_ENABLED: "false"
+      LLM_API_KEY: ""
       E2E_TEST_PASSWORD: ${E2E_TEST_PASSWORD:?Set an isolated test password}
     ports: !override
       - "127.0.0.1:8101:8000"

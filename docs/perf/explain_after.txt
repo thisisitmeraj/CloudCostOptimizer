@@ -1,0 +1,27 @@
+                                                                              QUERY PLAN                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..4.08 rows=20 width=20) (actual time=0.067..0.149 rows=20 loops=1)
+   Buffers: shared hit=22
+   ->  Index Scan Backward using ix_cost_records_subscription_date on cost_records  (cost=0.29..1180.43 rows=6241 width=20) (actual time=0.066..0.146 rows=20 loops=1)
+         Index Cond: ((subscription_id = '10000000-0000-0000-0000-000000000001'::uuid) AND (usage_date >= (CURRENT_DATE - 30)) AND (usage_date <= CURRENT_DATE))
+         Buffers: shared hit=22
+ Planning:
+   Buffers: shared hit=192
+ Planning Time: 2.316 ms
+ Execution Time: 0.294 ms
+(9 rows)
+
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=188.32..188.33 rows=1 width=8) (actual time=2.149..2.151 rows=1 loops=1)
+   Buffers: shared hit=10
+   ->  Index Only Scan using ix_cost_records_subscription_date on cost_records  (cost=0.29..172.72 rows=6241 width=0) (actual time=0.147..1.534 rows=6231 loops=1)
+         Index Cond: ((subscription_id = '10000000-0000-0000-0000-000000000001'::uuid) AND (usage_date >= (CURRENT_DATE - 30)) AND (usage_date <= CURRENT_DATE))
+         Heap Fetches: 0
+         Buffers: shared hit=10
+ Planning:
+   Buffers: shared hit=174
+ Planning Time: 5.940 ms
+ Execution Time: 2.274 ms
+(10 rows)
+

@@ -2,15 +2,19 @@ import os
 import secrets
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 
 os.environ.setdefault("SECRET_KEY", secrets.token_urlsafe(48))
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.subscription_access import require_subscription_access
 from app.main import app
+from app.models.recommendation import Recommendation
 from app.models.user import User, UserRole
 
 
@@ -78,3 +82,49 @@ class SubscriptionAccessTests(unittest.IsolatedAsyncioTestCase):
     async def test_unscoped_collection_rejected(self):
         response = await self.client.get("/api/v1/costs/summary")
         self.assertEqual(response.status_code, 400)
+
+    async def test_record_owner_is_resolved_from_the_record(self):
+        owned, foreign, record_id = uuid4(), uuid4(), uuid4()
+        db = AsyncMock()
+        db.scalar.return_value = self.user.id
+        db.get.side_effect = [
+            SimpleNamespace(resource_id=uuid4()),
+            SimpleNamespace(subscription_id=owned),
+            SimpleNamespace(resource_id=uuid4()),
+            SimpleNamespace(subscription_id=foreign),
+        ]
+
+        def request():
+            return Request({
+                "type": "http", "method": "GET",
+                "path_params": {"rec_id": str(record_id)},
+                "query_string": f"subscription_id={owned}".encode(),
+            })
+
+        await require_subscription_access(request(), db, self.user)
+        with self.assertRaises(HTTPException) as denied:
+            await require_subscription_access(request(), db, self.user)
+        self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(db.get.await_args_list[0].args, (Recommendation, record_id))
+
+    async def test_body_and_query_subscription_must_agree(self):
+        owned = uuid4()
+        response = await self.client.post(
+            "/api/v1/workflows",
+            params={"subscription_id": str(owned)},
+            json={"subscription_id": str(uuid4()), "goal": "reduce_monthly_cost"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["detail"], "Conflicting subscription scopes")
+
+    async def test_rank_accepts_a_json_list_with_an_owned_query_scope(self):
+        async def owned_db():
+            db = AsyncMock()
+            db.scalar.return_value = self.user.id
+            yield db
+
+        app.dependency_overrides[get_db] = owned_db
+        response = await self.client.post(
+            "/api/v1/finops/rank", params={"subscription_id": str(uuid4())}, json=[],
+        )
+        self.assertEqual(response.status_code, 200)

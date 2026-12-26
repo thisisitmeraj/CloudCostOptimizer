@@ -22,7 +22,7 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 @router.get("", response_model=PaginatedResponse[RecommendationResponse])
 async def list_recommendations(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     status: RecommendationStatus | None = None,
@@ -40,7 +40,7 @@ async def list_recommendations(
 
 @router.get("/summary", response_model=RecommendationSummary)
 async def get_summary(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
 ):
@@ -50,7 +50,7 @@ async def get_summary(
 @router.get("/{rec_id}", response_model=RecommendationResponse)
 async def get_recommendation(
     rec_id: UUID,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
 ):
     from app.models.recommendation import Recommendation
@@ -64,7 +64,7 @@ async def get_recommendation(
 async def update_recommendation(
     rec_id: UUID,
     data: RecommendationUpdate,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
 ):
     rec = await RecommendationService(db).update_status(rec_id, data.status)

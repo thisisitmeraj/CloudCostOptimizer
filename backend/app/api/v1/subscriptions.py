@@ -23,7 +23,7 @@ router = APIRouter()
 
 @router.get("", response_model=list[SubscriptionResponse])
 async def list_subscriptions(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: Annotated[User, Depends(get_current_user)],
 ):
     query = select(AzureSubscription).where(AzureSubscription.is_active.is_(True))
@@ -36,8 +36,8 @@ async def list_subscriptions(
 @router.post("", response_model=SubscriptionResponse, status_code=status.HTTP_201_CREATED)
 async def create_subscription(
     data: SubscriptionCreate,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: Annotated[User, Depends(require_roles(UserRole.ADMIN))],
 ):
     sub = AzureSubscription(
         subscription_id=data.subscription_id,
@@ -53,7 +53,7 @@ async def create_subscription(
 @router.delete("/{subscription_id}", response_model=MessageResponse)
 async def delete_subscription(
     subscription_id: UUID,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(require_roles(UserRole.ADMIN))],
 ):
     sub = await db.get(AzureSubscription, subscription_id)
@@ -79,8 +79,8 @@ async def _run_full_sync(subscription_id: UUID):
 async def trigger_sync(
     subscription_id: UUID,
     background_tasks: BackgroundTasks,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    _: Annotated[User, Depends(require_roles(UserRole.ADMIN))],
     access: Annotated[None, Depends(require_subscription_access)],
 ):
     sub = await db.get(AzureSubscription, subscription_id)

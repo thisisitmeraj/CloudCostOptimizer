@@ -1,6 +1,7 @@
 import os
 import secrets
 import unittest
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from httpx import ASGITransport, AsyncClient
@@ -29,7 +30,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_protected_costs_require_access_token(self):
         response = await self.client.get("/api/v1/costs/summary")
         self.assertEqual(response.status_code, 401)
-        token = create_refresh_token({"sub": str(uuid4())})
+        token = create_refresh_token({"sub": str(uuid4())}, datetime.now(timezone.utc) + timedelta(minutes=1))
         response = await self.client.get("/api/v1/costs/summary", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(response.status_code, 401)
 

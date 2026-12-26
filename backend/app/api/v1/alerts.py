@@ -17,7 +17,7 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 @router.get("", response_model=PaginatedResponse[AlertResponse])
 async def list_alerts(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     acknowledged: bool | None = None,
@@ -34,7 +34,7 @@ async def list_alerts(
 @router.patch("/{alert_id}/acknowledge", response_model=AlertResponse)
 async def acknowledge_alert(
     alert_id: UUID,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
 ):
     alert = await AlertService(db).acknowledge(alert_id)
@@ -48,7 +48,7 @@ budgets_router = APIRouter(prefix="/budgets", tags=["Budgets"], dependencies=[De
 
 @budgets_router.get("", response_model=list[BudgetResponse])
 async def list_budgets(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
 ):
@@ -58,7 +58,7 @@ async def list_budgets(
 @budgets_router.post("", response_model=BudgetResponse, status_code=status.HTTP_201_CREATED)
 async def create_budget(
     data: BudgetCreate,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
 ):
     return await AlertService(db).create_budget({

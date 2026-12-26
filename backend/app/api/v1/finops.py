@@ -24,7 +24,7 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 
 @router.get("/resources")
-async def resources(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def resources(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     rows = (await db.scalars(select(ResourceInventory).where(ResourceInventory.subscription_id == subscription_id))).all()
     return [{"id": row.id, "name": row.resource_name, "monthly_cost": row.monthly_cost} for row in rows]
 
@@ -48,7 +48,7 @@ async def _scenario(db: AsyncSession, data: SimulationRequest) -> Scenario:
 
 
 @router.post("/simulate")
-async def simulate_cost(data: SimulationRequest, db: Annotated[AsyncSession, Depends(get_db)]):
+async def simulate_cost(data: SimulationRequest, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     try:
         return simulate(await _scenario(db, data))
     except ValueError as exc:
@@ -57,7 +57,7 @@ async def simulate_cost(data: SimulationRequest, db: Annotated[AsyncSession, Dep
 
 @router.post("/rank")
 async def rank(data: list[SimulationRequest], subscription_id: UUID,
-               db: Annotated[AsyncSession, Depends(get_db)]):
+               db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     if len(data) > 100 or any(item.subscription_id != subscription_id for item in data):
         raise HTTPException(422, "Use one subscription and at most 100 scenarios")
     try:
@@ -67,13 +67,18 @@ async def rank(data: list[SimulationRequest], subscription_id: UUID,
 
 
 @router.get("/waste-evidence")
-async def waste_evidence(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def waste_evidence(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     resources = (await db.scalars(select(ResourceInventory).where(ResourceInventory.subscription_id == subscription_id))).all()
+    latest_metrics = (await db.scalars(
+        select(ResourceMetric).join(ResourceInventory, ResourceMetric.resource_id == ResourceInventory.id)
+        .where(ResourceInventory.subscription_id == subscription_id, ResourceMetric.metric_name == "cpu_percent")
+        .distinct(ResourceMetric.resource_id)
+        .order_by(ResourceMetric.resource_id, ResourceMetric.collected_at.desc())
+    )).all() if resources else []
+    metrics_by_resource = {metric.resource_id: metric for metric in latest_metrics}
     results = []
     for resource in resources:
-        metrics = (await db.scalars(select(ResourceMetric).where(ResourceMetric.resource_id == resource.id,
-                            ResourceMetric.metric_name == "cpu_percent").order_by(ResourceMetric.collected_at.desc()).limit(1))).all()
-        metric = metrics[0] if metrics else None
+        metric = metrics_by_resource.get(resource.id)
         attached = resource.metadata_.get("managed_by") if resource.metadata_ and resource.resource_type == "Microsoft.Compute/disks" else None
         unattached = attached == "" if resource.resource_type == "Microsoft.Compute/disks" and attached is not None else None
         assessment = assess_waste(unattached=unattached,
@@ -85,9 +90,11 @@ async def waste_evidence(subscription_id: UUID, db: Annotated[AsyncSession, Depe
 
 
 @router.get("/budget-outlook")
-async def budget_outlook(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def budget_outlook(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     today = date.today()
     budgets = (await db.scalars(select(Budget).where(Budget.subscription_id == subscription_id))).all()
+    if not budgets:
+        return []
     forecast = await ForecastService(db).evaluate(subscription_id, 30)
     result = []
     for budget in budgets:
@@ -119,12 +126,12 @@ class ActionCreate(BaseModel):
 
 
 @router.get("/actions")
-async def actions(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def actions(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     return (await db.scalars(select(OptimizationAction).where(OptimizationAction.subscription_id == subscription_id))).all()
 
 
 @router.post("/actions", status_code=201)
-async def propose(data: ActionCreate, db: Annotated[AsyncSession, Depends(get_db)],
+async def propose(data: ActionCreate, db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                   _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     resource = await db.get(ResourceInventory, data.resource_id)
     if resource is None or resource.subscription_id != data.subscription_id:
@@ -137,7 +144,7 @@ async def propose(data: ActionCreate, db: Annotated[AsyncSession, Depends(get_db
 
 @router.patch("/actions/{action_id}")
 async def advance(action_id: UUID, subscription_id: UUID, status: ActionStatus,
-                  db: Annotated[AsyncSession, Depends(get_db)],
+                  db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                   _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     action = await db.get(OptimizationAction, action_id)
     if action is None or action.subscription_id != subscription_id:

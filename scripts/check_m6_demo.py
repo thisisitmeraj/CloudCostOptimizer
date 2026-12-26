@@ -1,15 +1,17 @@
 """Authenticated offline workflow smoke test through the frontend proxy."""
+import os
 from uuid import uuid4
 
 from check_local_demo import ROOT, request
 
 
 def main():
-    password = next(line.partition("=")[2].strip().strip("\"'") for line in
+    password = os.getenv("SMOKE_PASSWORD") or next(line.partition("=")[2].strip().strip("\"'") for line in
                     (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines()
                     if line.startswith("DEMO_PASSWORD="))
-    token = request("/auth/login", body={"email": "demo@example.com", "password": password})["access_token"]
-    sub = next(item for item in request("/subscriptions", token=token) if item["data_source"] == "demo")
+    token = request("/auth/login", body={"email": os.getenv("SMOKE_EMAIL", "demo@example.com"), "password": password})["access_token"]
+    sub = next(item for item in request("/subscriptions", token=token)
+               if item["data_source"] == os.getenv("SMOKE_SOURCE", "demo"))
     scope = "?subscription_id=" + sub["id"]
     run = request("/workflows", token=token, expected=201,
                   body={"subscription_id": sub["id"], "goal": "reduce_monthly_cost",

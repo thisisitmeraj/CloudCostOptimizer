@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import List
+from typing import List, Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,9 +26,9 @@ class Settings(BaseSettings):
     LLM_MAX_TOKENS: int = Field(default=400, ge=64, le=2048)
     LLM_TIMEOUT_SECONDS: float = Field(default=10, ge=1, le=30)
     LLM_MAX_RETRIES: int = Field(default=1, ge=0, le=2)
-    ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ALGORITHM: Literal["HS256"] = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, ge=1)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1)
 
     # Azure AD
     AZURE_AD_TENANT_ID: str = ""
@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
 
     # Rate limiting
-    RATE_LIMIT_PER_MINUTE: int = 60
+    RATE_LIMIT_PER_MINUTE: int = Field(default=60, ge=1)
 
     # Notifications
     SMTP_HOST: str = ""

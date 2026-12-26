@@ -1,4 +1,5 @@
 from app.models.user import User, UserRole
+from app.models.auth_session import AuthSession
 from app.models.subscription import AzureSubscription
 from app.models.cost import CostRecord
 from app.models.resource import ResourceInventory, ResourceMetric
@@ -16,6 +17,7 @@ from app.models.workflow import WorkflowRun, AgentOutput, WorkflowCheckpoint, Wo
 __all__ = [
     "User",
     "UserRole",
+    "AuthSession",
     "AzureSubscription",
     "CostRecord",
     "ResourceInventory",

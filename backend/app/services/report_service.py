@@ -1,7 +1,10 @@
 import csv
+import io
 import os
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from unicodedata import normalize
 from uuid import UUID, uuid4
 
 from openpyxl import Workbook
@@ -19,6 +22,34 @@ from app.models.report import Report, ReportFormat, ReportType
 from app.services.cost_service import CostService
 
 settings = get_settings()
+
+
+def safe_spreadsheet_text(value: str | None) -> str | None:
+    if value:
+        normalized = normalize("NFKC", value).lstrip("\ufeff")
+        if normalized.startswith(("\t", "\r", "\n")) or normalized.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+    return value
+
+
+def safe_csv_rows(path: Path):
+    """Neutralize text in existing CSV exports without changing numeric amounts."""
+    with path.open(newline="", encoding="utf-8-sig") as file:
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        for row in csv.reader(file):
+            for column, cell in enumerate(row):
+                if column == 4:
+                    try:
+                        if Decimal(cell).is_finite():
+                            continue
+                    except InvalidOperation:
+                        pass
+                row[column] = safe_spreadsheet_text(cell)
+            writer.writerow(row)
+            yield buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate()
 
 
 class ReportService:
@@ -128,6 +159,7 @@ class ReportService:
         services = await self.cost_service.get_by_service(subscription_id)
         for s in services:
             ws2.append([s.service_name, float(s.amount), float(s.percentage)])
+            ws2.cell(row=ws2.max_row, column=1).data_type = "s"
 
         wb.save(file_path)
 
@@ -148,6 +180,6 @@ class ReportService:
             writer.writerow(["Date", "Service", "Resource Group", "Resource", "Amount", "Currency", "Data source"])
             for r in records:
                 writer.writerow([
-                    r.usage_date, r.service_name, r.resource_group,
-                    r.resource_name, float(r.amount), r.currency, source,
+                    r.usage_date, safe_spreadsheet_text(r.service_name), safe_spreadsheet_text(r.resource_group),
+                    safe_spreadsheet_text(r.resource_name), float(r.amount), safe_spreadsheet_text(r.currency), source,
                 ])

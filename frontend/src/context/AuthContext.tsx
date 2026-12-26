@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import client from '../api/client';
+import client, { clearSession, currentSession, installSession, revokeSession } from '../api/client';
 import type { User, TokenResponse } from '../types';
 
 interface AuthContextType {
@@ -7,7 +7,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, fullName: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -17,13 +17,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const fetchUser = useCallback(async () => {
+    const session = currentSession();
     try {
       const { data } = await client.get<User>('/auth/me');
       setUser(data);
     } catch (error) {
-      setUser(null);
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
+      if (session === currentSession()) {
+        setUser(null);
+        clearSession();
+      }
       throw error;
     } finally {
       setLoading(false);
@@ -41,9 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string) => {
     const { data } = await client.post<TokenResponse>('/auth/login', { email, password });
-    localStorage.removeItem('cco.subscription');
-    localStorage.setItem('access_token', data.access_token);
-    localStorage.setItem('refresh_token', data.refresh_token);
+    installSession(data);
     await fetchUser();
   };
 
@@ -52,10 +52,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await login(email, password);
   };
 
-  const logout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('cco.subscription');
+  const logout = async () => {
+    const session = currentSession();
+    await revokeSession();
+    if (session !== currentSession()) return;
+    clearSession();
     setUser(null);
   };
 

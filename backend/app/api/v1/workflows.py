@@ -9,10 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
+from app.core.limits import analysis_rate_limit
 from app.core.subscription_access import require_subscription_access
 from app.models.cost import CostRecord
 from app.models.optimization_action import ActionStatus, OptimizationAction
@@ -83,7 +85,7 @@ async def _run(db: AsyncSession, run_id: UUID, subscription_id: UUID) -> Workflo
 
 
 @router.post("", status_code=201)
-async def create(data: RunCreate, db: Annotated[AsyncSession, Depends(get_db)],
+async def create(data: RunCreate, db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                  user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     if data.goal_text and SECRET_PATTERN.search(data.goal_text):
         raise HTTPException(422, "Goal text contains credential-like content")
@@ -91,6 +93,14 @@ async def create(data: RunCreate, db: Annotated[AsyncSession, Depends(get_db)],
     if goal is None:
         raise HTTPException(422, "A goal or goal_text is required")
     key = data.idempotency_key or str(uuid4())
+    metadata = {"requested_mode": data.reasoning_mode, "goal_text": data.goal_text or ""}
+    run = await db.scalar(insert(WorkflowRun).values(
+        subscription_id=data.subscription_id, created_by=user.id, goal=goal,
+        status="queued", stage="queued", plan_version=1, plan_json=metadata, idempotency_key=key,
+    ).on_conflict_do_nothing(constraint="uq_workflow_run_idempotency").returning(WorkflowRun))
+    if run is not None:
+        db.add(WorkflowEvent(run_id=run.id, kind="queued", detail_json={"goal": goal, "requested_mode": data.reasoning_mode}))
+        return run
     existing = await db.scalar(select(WorkflowRun).where(WorkflowRun.subscription_id == data.subscription_id,
                                                        WorkflowRun.idempotency_key == key))
     if existing:
@@ -99,14 +109,7 @@ async def create(data: RunCreate, db: Annotated[AsyncSession, Depends(get_db)],
                 or existing.plan_json.get("goal_text", "") != (data.goal_text or "")):
             raise HTTPException(409, "Idempotency key conflict")
         return existing
-    run = WorkflowRun(subscription_id=data.subscription_id, created_by=user.id, goal=goal,
-                      status="queued", stage="queued", plan_version=1,
-                      plan_json={"requested_mode": data.reasoning_mode, "goal_text": data.goal_text or ""},
-                      idempotency_key=key)
-    db.add(run)
-    await db.flush()
-    db.add(WorkflowEvent(run_id=run.id, kind="queued", detail_json={"goal": goal, "requested_mode": data.reasoning_mode}))
-    return run
+    raise HTTPException(409, "Idempotency key conflict")
 
 
 @router.get("/llm-status")
@@ -121,13 +124,13 @@ async def llm_status(subscription_id: UUID):
 
 
 @router.get("")
-async def list_runs(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def list_runs(subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     return (await db.scalars(select(WorkflowRun).where(WorkflowRun.subscription_id == subscription_id)
                              .order_by(WorkflowRun.created_at.desc()).limit(100))).all()
 
 
 @router.get("/{run_id}")
-async def detail(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)]):
+async def detail(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")]):
     run = await _run(db, run_id, subscription_id)
     outputs = (await db.scalars(select(AgentOutput).where(AgentOutput.run_id == run_id)
                                 .order_by(AgentOutput.started_at))).all()
@@ -139,21 +142,22 @@ async def detail(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession
             "approvals": approvals, "source": run.plan_json.get("reasoning", {}).get("mode", "deterministic")}
 
 
-@router.post("/{run_id}/start")
-async def start(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db)],
+@router.post("/{run_id}/start", dependencies=[Depends(analysis_rate_limit)])
+async def start(run_id: UUID, subscription_id: UUID, db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                 _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     run = await _run(db, run_id, subscription_id)
-    if run.status not in ("queued", "interrupted", "failed"):
+    if run.status not in ("queued", "interrupted", "failed", "running"):
         raise HTTPException(409, "Workflow is not restartable")
     await db.commit()
-    await execute_workflow(run_id)
+    if not await execute_workflow(run_id):
+        raise HTTPException(409, "Workflow is already active or no longer restartable")
     await db.refresh(run)
     return run
 
 
 @router.post("/{run_id}/approve")
 async def approve(run_id: UUID, subscription_id: UUID, data: ApprovalInput,
-                  db: Annotated[AsyncSession, Depends(get_db)],
+                  db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                   user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     run = await _run(db, run_id, subscription_id)
     if run.status != "awaiting_approval" or run.plan_version != data.plan_version:
@@ -179,7 +183,7 @@ async def approve(run_id: UUID, subscription_id: UUID, data: ApprovalInput,
 
 @router.post("/{run_id}/reject")
 async def reject(run_id: UUID, subscription_id: UUID, data: RejectInput,
-                 db: Annotated[AsyncSession, Depends(get_db)],
+                 db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                  _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     run = await _run(db, run_id, subscription_id)
     if run.status != "awaiting_approval":
@@ -191,7 +195,7 @@ async def reject(run_id: UUID, subscription_id: UUID, data: RejectInput,
 
 @router.post("/{run_id}/revise")
 async def revise(run_id: UUID, subscription_id: UUID, data: RevisionInput,
-                 db: Annotated[AsyncSession, Depends(get_db)],
+                 db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                  _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     run = await _run(db, run_id, subscription_id)
     if run.status not in ("awaiting_approval", "rejected", "failed", "approved"):
@@ -206,7 +210,7 @@ async def revise(run_id: UUID, subscription_id: UUID, data: RevisionInput,
 
 @router.post("/{run_id}/execute")
 async def execute_simulation(run_id: UUID, subscription_id: UUID, data: ExecuteInput,
-                             db: Annotated[AsyncSession, Depends(get_db)],
+                             db: Annotated[AsyncSession, Depends(get_db, scope="function")],
                              user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))]):
     run = await _run(db, run_id, subscription_id)
     approval = await db.get(WorkflowApproval, data.approval_id, with_for_update=True)

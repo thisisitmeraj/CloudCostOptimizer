@@ -77,8 +77,7 @@ def _advisory_facts(role: str, outputs: dict, plan: dict) -> tuple[dict, str]:
     return {"reference": ref, "facts": facts}, ref
 
 
-async def _advisory_reasoning(run_id: UUID, mode: str, goal_text: str,
-                              outputs: dict, plan: dict) -> dict:
+async def _advisory_reasoning(run_id: UUID, mode: str, outputs: dict, plan: dict) -> dict:
     if mode != "llm_assisted":
         return {"mode": "deterministic", "validation": "not_requested"}
     try:
@@ -100,8 +99,7 @@ async def _advisory_reasoning(run_id: UUID, mode: str, goal_text: str,
                 AgentOutput.run_id == run_id, AgentOutput.agent == agent_name))
         async with semaphore:
             try:
-                result = await asyncio.wait_for(provider.reason(role, evidence,
-                    goal_text if role == "coordinator" else None), timeout=35)
+                result = await asyncio.wait_for(provider.reason(role, evidence), timeout=35)
                 validate_reasoning(result, {ref})
                 if role == "coordinator" and result.suggested_goal not in (None, plan["goal"]):
                     raise ProviderError("goal mismatch")
@@ -192,12 +190,24 @@ async def _run_one(context: WorkflowContext, name: str, semaphore: asyncio.Semap
         return {"error": "specialist_failed", "agent": name}
 
 
-async def execute_workflow(run_id: UUID) -> None:
+async def execute_workflow(run_id: UUID) -> bool:
+    # This lock is shared across replicas and releases when the worker connection closes.
+    async with AsyncSessionLocal.begin() as guard:
+        acquired = await guard.scalar(select(func.pg_try_advisory_xact_lock(
+            func.hashtextextended(f"cco:workflow:{run_id}", 0)
+        )))
+        return await _execute_locked(run_id) if acquired else False
+
+
+async def _execute_locked(run_id: UUID) -> bool:
     async with AsyncSessionLocal.begin() as db:
         run = await db.get(WorkflowRun, run_id, with_for_update=True)
-        if run is None or run.status not in ("queued", "interrupted", "failed"):
-            return
+        if run is None or run.status not in ("queued", "interrupted", "failed", "running"):
+            return False
+        if run.status == "running":
+            db.add(WorkflowEvent(run_id=run.id, kind="recovered", detail_json={"reason": "worker_disconnected"}))
         run.status = "running"
+        run.stage = "running"
         context = WorkflowContext(run.id, run.subscription_id, run.goal, run.plan_version)
         requested_mode = run.plan_json.get("requested_mode", "deterministic")
         goal_text = run.plan_json.get("goal_text", "")
@@ -216,11 +226,11 @@ async def execute_workflow(run_id: UUID) -> None:
                 "proposals": proposals, "estimated_savings": str(sum(
                     (Decimal(str(item["expected"])) for item in proposals), Decimal(0))),
                 "approval_required": True, "cloud_mutation_allowed": False}
-        plan["reasoning"] = await _advisory_reasoning(run_id, requested_mode, goal_text, outputs, plan)
+        plan["reasoning"] = await _advisory_reasoning(run_id, requested_mode, outputs, plan)
         async with AsyncSessionLocal.begin() as db:
             run = await db.get(WorkflowRun, run_id, with_for_update=True)
             if run.status != "running":
-                return
+                return False
             run.plan_json = jsonable_encoder(plan)
             run.status = ("failed" if any("error" in value for value in outputs.values()) else
                           "awaiting_approval" if proposals else "completed_no_action")
@@ -233,9 +243,18 @@ async def execute_workflow(run_id: UUID) -> None:
                                started_at=run.updated_at, finished_at=run.updated_at))
             db.add(WorkflowCheckpoint(run_id=run_id, stage=run.status, snapshot_json=jsonable_encoder(plan)))
             db.add(WorkflowEvent(run_id=run_id, kind=run.status, detail_json={"plan_digest": digest(plan)}))
+        return True
     except asyncio.CancelledError:
-        async with AsyncSessionLocal.begin() as db:
-            run = await db.get(WorkflowRun, run_id, with_for_update=True)
-            run.status = "interrupted"
-            db.add(WorkflowEvent(run_id=run_id, kind="interrupted", detail_json={}))
+        await _mark_failed_attempt(run_id, "interrupted")
         raise
+    except Exception:
+        await _mark_failed_attempt(run_id, "failed")
+        return True
+
+
+async def _mark_failed_attempt(run_id: UUID, outcome: str) -> None:
+    async with AsyncSessionLocal.begin() as db:
+        run = await db.get(WorkflowRun, run_id, with_for_update=True)
+        if run is not None and run.status == "running":
+            run.status = run.stage = outcome
+            db.add(WorkflowEvent(run_id=run_id, kind=outcome, detail_json={"reason": "worker_incomplete"}))

@@ -3,6 +3,10 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $repo
 $env:E2E_TEST_PASSWORD = 'e2e-' + [guid]::NewGuid().ToString('N')
+$keyBytes = [byte[]]::new(32)
+$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $random.GetBytes($keyBytes) } finally { $random.Dispose() }
+$env:E2E_SECRET_KEY = [Convert]::ToBase64String($keyBytes)
 $compose = @('compose', '-p', 'cco_m7c', '-f', 'docker-compose.yml', '-f', 'docker-compose.e2e.yml')
 function Compose { & docker @compose @args; if ($LASTEXITCODE -ne 0) { throw 'Docker Compose command failed' } }
 try {
@@ -23,4 +27,5 @@ try {
     Set-Location $repo
     if (-not $KeepStack) { Compose stop }
     Remove-Item Env:E2E_TEST_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:E2E_SECRET_KEY -ErrorAction SilentlyContinue
 }

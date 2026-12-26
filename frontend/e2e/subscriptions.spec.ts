@@ -56,3 +56,15 @@ test('late response from a prior subscription does not replace current data', as
   const expected = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number(beta.total_monthly_spend));
   await expect(page.getByText(expected, { exact: true }).first()).toBeVisible();
 });
+
+test('rapid repeated subscription switching settles on the latest selection', async ({ page, subscriptions, login }) => {
+  await login(page);
+  for (const name of [subscriptions.beta.name, subscriptions.alpha.name, subscriptions.beta.name]) {
+    await page.getByRole('combobox', { name: 'Active subscription' }).first().click();
+    await page.getByRole('option', { name }).click();
+  }
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cco.subscription'))).toBe(subscriptions.beta.id);
+  await expect(page.getByRole('combobox', { name: 'Active subscription' }).first()).toContainText(subscriptions.beta.name);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Active subscription' }).first()).toContainText(subscriptions.beta.name);
+});

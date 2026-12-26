@@ -1,12 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.subscription_access import require_subscription_access
 from app.core.deps import get_current_user, require_roles
+from app.core.limits import analysis_rate_limit
 from app.models.user import User, UserRole
 from app.models.waste import WasteStatus
 from app.schemas.common import MessageResponse, PaginatedResponse, ResponseMeta
@@ -18,7 +19,7 @@ router = APIRouter(dependencies=[Depends(require_subscription_access)])
 
 @router.get("/findings", response_model=PaginatedResponse[WasteFindingResponse])
 async def list_findings(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
     status: WasteStatus | None = None,
@@ -36,7 +37,7 @@ async def list_findings(
 
 @router.get("/summary", response_model=WasteSummary)
 async def get_waste_summary(
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     _: Annotated[User, Depends(get_current_user)],
     subscription_id: UUID | None = None,
 ):
@@ -50,12 +51,14 @@ async def _run_scan(subscription_id: UUID | None):
         await db.commit()
 
 
-@router.post("/scan", response_model=MessageResponse)
+@router.post("/scan", response_model=MessageResponse, dependencies=[Depends(analysis_rate_limit)])
 async def trigger_scan(
     background_tasks: BackgroundTasks,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    user: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.CLOUD_ENGINEER))],
     subscription_id: UUID | None = None,
 ):
+    if subscription_id is None and user.role != UserRole.ADMIN:
+        raise HTTPException(400, "subscription_id query parameter is required")
     background_tasks.add_task(_run_scan, subscription_id)
     return MessageResponse(message="Waste scan started")

@@ -210,7 +210,7 @@ export default function AgentControlPage() {
           </Box>}
           {run.error && <Alert severity="warning" sx={{ mt: 1 }}>{run.error}</Alert>}
           {run.status === 'interrupted' && <Typography variant="body2">This workflow was interrupted. Refresh to inspect recovery status.</Typography>}
-          {['queued', 'interrupted', 'failed'].includes(run.status) && <Button onClick={start} disabled={busy}>Run or recover</Button>}
+          {['queued', 'interrupted', 'failed', 'running'].includes(run.status) && <Button onClick={start} disabled={busy}>Run or recover</Button>}
           {(run.checkpoints || []).map((item, index) => <Typography variant="body2" color="text.secondary" key={index}>Recovery checkpoint: {item.stage || 'workflow'} · {item.created_at ? new Date(item.created_at).toLocaleString() : 'Time unavailable'}</Typography>)}
         </CardContent></Card>
         <Card><CardContent>
